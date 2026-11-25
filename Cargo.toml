@@ -1,0 +1,40 @@
+[package]
+name = "monofiles"
+version = "0.1.0"
+edition = "2024"
+authors = ["João Oliveira"]
+description = "Fast, async terminal file manager inspired by Yazi, built in Rust with the Mono design system."
+license = "MIT"
+repository = "https://github.com/joaooliveiratech/monofiles"
+keywords = ["tui", "file-manager", "terminal", "yazi", "ratatui"]
+categories = ["command-line-utilities", "filesystem"]
+
+[[bin]]
+name = "monofiles"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4.5", features = ["derive"] }
+crossterm = { version = "0.28", features = ["event-stream"] }
+dirs = "6.0"
+futures = "0.3"
+ratatui = "0.29"
+serde = { version = "1.0", features = ["derive"] }
+syntect = { version = "5.2", default-features = false, features = ["default-fancy"] }
+thiserror = "2.0"
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "sync", "fs", "time"] }
+toml = "0.8"
+trash = "5.2"
+unicode-width = "0.2"
+walkdir = "2.5"
+
+[dev-dependencies]
+tempfile = "3.15"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
