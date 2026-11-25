@@ -13,13 +13,21 @@ dirs_first = true
 editor = "nvim"
 ```
 
-## Available Themes
+## Available Themes (14)
 
 - `Tokyo Night` (default)
+- `Tokyo Night Storm`
+- `Catppuccin Mocha`
+- `Catppuccin Macchiato`
 - `Dracula`
 - `Nord`
 - `Gruvbox`
+- `Kanagawa`
+- `Rose Pine`
+- `Everforest`
 - `Monokai`
 - `One Dark`
+- `Solarized Dark`
+- `Catppuccin Latte` (light)
 
 You can switch themes interactively inside the TUI by pressing `T`; your choice is persisted automatically.

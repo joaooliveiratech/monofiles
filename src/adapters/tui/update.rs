@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
 use crate::adapters::tui::event::AppEvent;
 use crate::adapters::tui::state::{AppState, InputKind, Modal, PendingMutation, TabState};
-use crate::adapters::tui::theme::THEMES;
+use crate::adapters::tui::theme::{THEMES, theme_by_name};
 use crate::domain::config::AppConfig;
 use crate::domain::entry::{Clipboard, ClipboardMode, PreviewContent, SortField};
 use crate::usecase::manager::{sort_entries, validate_single_name};
@@ -92,6 +92,88 @@ pub fn request_preview_for_cursor(state: &mut AppState) -> Vec<SideEffect> {
             tab.preview_scroll = 0;
             Vec::new()
         }
+    }
+}
+
+pub fn handle_mouse(state: &mut AppState, mouse: MouseEvent, term_width: u16) -> Vec<SideEffect> {
+    let delta: isize = match mouse.kind {
+        MouseEventKind::ScrollDown => 1,
+        MouseEventKind::ScrollUp => -1,
+        _ => return Vec::new(),
+    };
+
+    match state.modal.clone() {
+        Modal::None => {
+            let in_preview = if term_width >= 100 {
+                mouse.column >= (term_width as u32 * 60 / 100) as u16
+            } else if term_width >= 60 {
+                mouse.column >= term_width / 2
+            } else {
+                false
+            };
+
+            if in_preview {
+                let tab = state.tab_mut();
+                if delta > 0 {
+                    tab.preview_scroll = tab.preview_scroll.saturating_add(1);
+                } else {
+                    tab.preview_scroll = tab.preview_scroll.saturating_sub(1);
+                }
+                Vec::new()
+            } else {
+                move_cursor(state, delta)
+            }
+        }
+        Modal::Help { scroll } => {
+            let next = if delta > 0 {
+                scroll.saturating_add(1)
+            } else {
+                scroll.saturating_sub(1)
+            };
+            state.modal = Modal::Help { scroll: next };
+            Vec::new()
+        }
+        Modal::Theme { cursor } => {
+            let total = THEMES.len();
+            let next = if delta > 0 {
+                (cursor + 1) % total
+            } else {
+                (cursor + total - 1) % total
+            };
+            state.theme = &THEMES[next];
+            state.modal = Modal::Theme { cursor: next };
+            Vec::new()
+        }
+        Modal::Sort { cursor } => {
+            const TOTAL_OPTIONS: usize = 6;
+            let next = if delta > 0 {
+                (cursor + 1) % TOTAL_OPTIONS
+            } else {
+                (cursor + TOTAL_OPTIONS - 1) % TOTAL_OPTIONS
+            };
+            state.modal = Modal::Sort { cursor: next };
+            Vec::new()
+        }
+        Modal::SearchResults {
+            query,
+            results,
+            cursor,
+            loading,
+        } if !results.is_empty() => {
+            let next = if delta > 0 {
+                (cursor + 1).min(results.len() - 1)
+            } else {
+                cursor.saturating_sub(1)
+            };
+            state.modal = Modal::SearchResults {
+                query,
+                results,
+                cursor: next,
+                loading,
+            };
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -611,6 +693,7 @@ fn handle_theme_key(state: &mut AppState, key: KeyEvent, cursor: usize) -> Vec<S
     let total = THEMES.len();
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => {
+            state.theme = theme_by_name(&state.config.theme);
             state.modal = Modal::None;
             Vec::new()
         }

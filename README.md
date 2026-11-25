@@ -29,7 +29,7 @@
 - **Multi-Selection & Clipboard**: Mark files with `Space`, range-select with `v`, yank (`y`), cut (`x`), and paste (`p`) across directories and tabs.
 - **Live Filter, Jump & Recursive Search**: Filter the current directory (`f`), jump to matches (`/`), or run async recursive search (`s`).
 - **Sorting & Hidden Files**: Sort by name, size, modified time, or extension (`S`), reverse order, and toggle dotfiles (`.`).
-- **6 Mono Themes**: Ships with Tokyo Night (default), Dracula, Nord, Gruvbox, Monokai, and One Dark (`T`), saved to `~/.config/monofiles/config.toml` with `0600` permissions.
+- **14 Curated Themes**: Ships with Tokyo Night (default), Tokyo Night Storm, Catppuccin Mocha/Macchiato/Latte, Dracula, Nord, Gruvbox, Kanagawa, Rose Pine, Everforest, Monokai, One Dark, and Solarized Dark (`T`), with live preview and color swatches persisted to `~/.config/monofiles/config.toml` (`0600`).
 - **Shell `cd` on Exit**: Supports `--cwd-file <path>` so your shell changes directory when you quit `monofiles`.
 - **Security First**: Zero telemetry, no shell string execution, strict filename validation, and restrictive config permissions.
 

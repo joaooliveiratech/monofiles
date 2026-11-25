@@ -56,7 +56,8 @@ pub fn preview_file(path: &Path, max_lines: usize) -> Result<PreviewContent, Dom
     let theme = eng
         .theme_set
         .themes
-        .get("base16-ocean.dark")
+        .get("base16-eighties.dark")
+        .or_else(|| eng.theme_set.themes.get("base16-ocean.dark"))
         .or_else(|| eng.theme_set.themes.values().next());
 
     let language = syntax.name.clone();

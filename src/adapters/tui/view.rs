@@ -3,10 +3,12 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap,
+};
 
 use crate::adapters::tui::state::{AppState, InputKind, Modal, VERSION};
-use crate::adapters::tui::theme::THEMES;
+use crate::adapters::tui::theme::{MonoTheme, THEMES};
 use crate::domain::entry::{
     ClipboardMode, EntryKind, FileEntry, PreviewContent, SortField, format_permissions, format_size,
 };
@@ -15,7 +17,6 @@ pub fn render(frame: &mut Frame, state: &AppState) {
     let area = frame.area();
     let theme = state.theme;
 
-    // Fill background
     let bg_block = Block::default().style(Style::default().bg(theme.bg).fg(theme.fg));
     frame.render_widget(bg_block, area);
 
@@ -40,19 +41,22 @@ pub fn render(frame: &mut Frame, state: &AppState) {
 fn render_header(frame: &mut Frame, state: &AppState, area: Rect) {
     let theme = state.theme;
     let tab = state.tab();
+    let bar_style = Style::default().bg(theme.surface).fg(theme.fg);
+
+    frame.render_widget(Block::default().style(bar_style), area);
 
     let mut spans = vec![
         Span::styled(
             " Mono",
-            Style::default().fg(theme.mono).add_modifier(Modifier::BOLD),
+            bar_style.fg(theme.mono).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             "Files ",
-            Style::default()
+            bar_style
                 .fg(theme.brand_accent)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled("│ ", Style::default().fg(theme.border)),
+        Span::styled("│ ", bar_style.fg(theme.border)),
     ];
 
     if state.tabs.len() > 1 {
@@ -61,39 +65,40 @@ fn render_header(frame: &mut Frame, state: &AppState, area: Rect) {
             let style = if idx == state.active_tab {
                 Style::default()
                     .bg(theme.selected)
-                    .fg(theme.highlight)
+                    .fg(theme.selected_fg)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(theme.subtle)
+                bar_style.fg(theme.subtle)
             };
             spans.push(Span::styled(label, style));
         }
-        spans.push(Span::styled(" │ ", Style::default().fg(theme.border)));
+        spans.push(Span::styled(" │ ", bar_style.fg(theme.border)));
     }
 
     let cwd_str = shorten_home(&tab.cwd.display().to_string());
     spans.push(Span::styled(
         cwd_str,
-        Style::default()
-            .fg(theme.highlight)
-            .add_modifier(Modifier::BOLD),
+        bar_style.fg(theme.highlight).add_modifier(Modifier::BOLD),
     ));
 
     if !tab.filter.is_empty() {
         spans.push(Span::styled(
             format!("  [filter: {}]", tab.filter),
-            Style::default().fg(theme.warning),
+            bar_style.fg(theme.warning).add_modifier(Modifier::BOLD),
         ));
     }
 
     let mut right_badges = Vec::new();
     if state.show_hidden {
-        right_badges.push(Span::styled(" HIDDEN ", Style::default().fg(theme.cyan)));
+        right_badges.push(Span::styled(
+            " HIDDEN ",
+            bar_style.fg(theme.cyan).add_modifier(Modifier::BOLD),
+        ));
     }
     let arrow = if state.sort.reverse { "↑" } else { "↓" };
     right_badges.push(Span::styled(
         format!(" {}{} ", state.sort.field.label(), arrow),
-        Style::default().fg(theme.subtle),
+        bar_style.fg(theme.accent),
     ));
     if let Some(clip) = &state.clipboard {
         let tag = match clip.mode {
@@ -102,20 +107,20 @@ fn render_header(frame: &mut Frame, state: &AppState, area: Rect) {
         };
         right_badges.push(Span::styled(
             tag,
-            Style::default()
-                .fg(theme.warning)
-                .add_modifier(Modifier::BOLD),
+            bar_style.fg(theme.warning).add_modifier(Modifier::BOLD),
         ));
     }
 
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(10), Constraint::Length(28)])
+        .constraints([Constraint::Min(10), Constraint::Length(30)])
         .split(area);
 
-    frame.render_widget(Paragraph::new(Line::from(spans)), cols[0]);
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(bar_style), cols[0]);
     frame.render_widget(
-        Paragraph::new(Line::from(right_badges)).alignment(Alignment::Right),
+        Paragraph::new(Line::from(right_badges))
+            .style(bar_style)
+            .alignment(Alignment::Right),
         cols[1],
     );
 }
@@ -150,7 +155,9 @@ fn render_parent_column(frame: &mut Frame, state: &AppState, area: Rect) {
     let tab = state.tab();
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(theme.border))
+        .style(Style::default().bg(theme.bg))
         .title(Span::styled(" Parent ", Style::default().fg(theme.subtle)));
 
     if tab.parent_entries.is_empty() {
@@ -169,22 +176,26 @@ fn render_parent_column(frame: &mut Frame, state: &AppState, area: Rect) {
     let items: Vec<ListItem> = tab
         .parent_entries
         .iter()
-        .map(|entry| {
+        .enumerate()
+        .map(|(idx, entry)| {
+            let is_active = active_idx == Some(idx);
             let icon = entry_icon(entry);
-            let name = truncate(&format!("{icon} {}", entry.name), inner_width);
-            let style = entry_base_style(entry, theme);
+            let name = truncate(&format!(" {icon} {}", entry.name), inner_width);
+            let style = if is_active {
+                Style::default()
+                    .bg(theme.selected)
+                    .fg(theme.selected_fg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                entry_base_style(entry, theme)
+            };
             ListItem::new(Line::from(Span::styled(name, style)))
         })
         .collect();
 
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(theme.selected)
-                .fg(theme.highlight)
-                .add_modifier(Modifier::BOLD),
-        );
+        .highlight_style(Style::default().bg(theme.selected));
 
     let mut list_state = ListState::default();
     list_state.select(active_idx);
@@ -197,7 +208,9 @@ fn render_current_column(frame: &mut Frame, state: &AppState, area: Rect) {
     let count_title = format!(" Files ({}) ", tab.visible_entries.len());
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(theme.highlight))
+        .style(Style::default().bg(theme.bg))
         .title(Span::styled(
             count_title,
             Style::default()
@@ -234,40 +247,74 @@ fn render_current_column(frame: &mut Frame, state: &AppState, area: Rect) {
     let items: Vec<ListItem> = tab
         .visible_entries
         .iter()
-        .map(|entry| {
+        .enumerate()
+        .map(|(idx, entry)| {
+            let is_cursor = idx == tab.cursor;
             let is_selected = tab.selected.contains(&entry.path);
-            let mark = if is_selected { "● " } else { "  " };
+            let lead = if is_cursor {
+                "▎"
+            } else if is_selected {
+                "●"
+            } else {
+                " "
+            };
             let icon = entry_icon(entry);
             let size_str = if entry.is_dir() {
                 String::new()
             } else {
-                format_size(entry.size)
+                format!("{} ", format_size(entry.size))
             };
+            let prefix_w = 4; // lead(1) + space(1) + icon(1) + space(1)
             let right_w = if size_str.is_empty() {
                 0
             } else {
-                size_str.len() + 1
+                size_str.chars().count() + 1
             };
-            let name_budget = inner_width.saturating_sub(4 + right_w);
+            let name_budget = inner_width.saturating_sub(prefix_w + right_w);
             let display_name = truncate(&entry.name, name_budget);
             let pad = inner_width.saturating_sub(
-                4 + display_name.chars().count() + size_str.chars().count(),
+                prefix_w + display_name.chars().count() + size_str.chars().count(),
             );
 
-            let mark_style = if is_selected {
+            let row_bg = if is_cursor { theme.selected } else { theme.bg };
+            let lead_style = if is_selected {
                 Style::default()
+                    .bg(row_bg)
                     .fg(theme.warning)
                     .add_modifier(Modifier::BOLD)
+            } else if is_cursor {
+                Style::default()
+                    .bg(row_bg)
+                    .fg(theme.brand_accent)
+                    .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(theme.subtle)
+                Style::default().bg(row_bg).fg(theme.subtle)
             };
 
+            let name_style = if is_cursor {
+                entry_base_style(entry, theme)
+                    .bg(row_bg)
+                    .fg(if entry.is_dir() {
+                        theme.highlight
+                    } else {
+                        theme.selected_fg
+                    })
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                entry_base_style(entry, theme).bg(row_bg)
+            };
+
+            let icon_style = entry_base_style(entry, theme).bg(row_bg);
+            let size_style = Style::default()
+                .bg(row_bg)
+                .fg(if is_cursor { theme.cyan } else { theme.subtle });
+
             let line = Line::from(vec![
-                Span::styled(mark, mark_style),
-                Span::styled(format!("{icon} "), entry_base_style(entry, theme)),
-                Span::styled(display_name, entry_base_style(entry, theme)),
-                Span::raw(" ".repeat(pad)),
-                Span::styled(size_str, Style::default().fg(theme.subtle)),
+                Span::styled(format!("{lead} "), lead_style),
+                Span::styled(format!("{icon} "), icon_style),
+                Span::styled(display_name, name_style),
+                Span::styled(" ".repeat(pad), Style::default().bg(row_bg)),
+                Span::styled(size_str, size_style),
             ]);
             ListItem::new(line)
         })
@@ -275,11 +322,7 @@ fn render_current_column(frame: &mut Frame, state: &AppState, area: Rect) {
 
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(theme.selected)
-                .add_modifier(Modifier::BOLD),
-        );
+        .highlight_style(Style::default().bg(theme.selected));
 
     let mut list_state = ListState::default();
     list_state.select(Some(tab.cursor));
@@ -299,8 +342,15 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(theme.border))
-        .title(Span::styled(title, Style::default().fg(theme.accent)));
+        .style(Style::default().bg(theme.bg))
+        .title(Span::styled(
+            title,
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ));
 
     let inner_width = area.width.saturating_sub(2) as usize;
     let inner_height = area.height.saturating_sub(2) as usize;
@@ -336,7 +386,7 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
                 Line::from(""),
                 Line::from(Span::styled(
                     format!("  Type: {mime_hint}"),
-                    Style::default().fg(theme.cyan),
+                    Style::default().fg(theme.cyan).add_modifier(Modifier::BOLD),
                 )),
                 Line::from(Span::styled(
                     format!("  Size: {}", format_size(*size)),
@@ -378,8 +428,9 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
             lines,
             truncated,
             total_lines,
-            ..
+            language,
         } => {
+            let is_markdown = language.eq_ignore_ascii_case("markdown");
             let start = tab.preview_scroll.min(lines.len().saturating_sub(1));
             let mut rendered: Vec<Line> = lines
                 .iter()
@@ -387,22 +438,46 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
                 .skip(start)
                 .take(inner_height.max(1))
                 .map(|(idx, pl)| {
-                    let mut spans = vec![Span::styled(
-                        format!("{:>4} ", idx + 1),
-                        Style::default().fg(theme.subtle),
-                    )];
-                    for sp in &pl.spans {
-                        let mut style = Style::default().fg(theme.fg);
-                        if let Some((r, g, b)) = sp.fg {
-                            style = style.fg(Color::Rgb(r, g, b));
+                    let mut spans = vec![
+                        Span::styled(
+                            format!("{:>4} ", idx + 1),
+                            Style::default().fg(theme.subtle),
+                        ),
+                        Span::styled("│ ", Style::default().fg(theme.border)),
+                    ];
+
+                    let full_text: String = pl.spans.iter().map(|s| s.text.as_str()).collect();
+                    let trimmed = full_text.trim_start();
+
+                    if is_markdown && trimmed.starts_with('#') {
+                        spans.push(Span::styled(
+                            full_text,
+                            Style::default()
+                                .fg(theme.highlight)
+                                .add_modifier(Modifier::BOLD),
+                        ));
+                    } else if is_markdown && trimmed.starts_with('|') {
+                        spans.push(Span::styled(full_text, Style::default().fg(theme.cyan)));
+                    } else if is_markdown
+                        && (trimmed.starts_with("```") || trimmed.starts_with("~~~"))
+                    {
+                        spans.push(Span::styled(full_text, Style::default().fg(theme.orange)));
+                    } else {
+                        for sp in &pl.spans {
+                            let mut style = Style::default().fg(theme.fg);
+                            if !theme.is_light
+                                && let Some((r, g, b)) = sp.fg
+                            {
+                                style = style.fg(boost_contrast(r, g, b));
+                            }
+                            if sp.bold {
+                                style = style.add_modifier(Modifier::BOLD);
+                            }
+                            if sp.italic {
+                                style = style.add_modifier(Modifier::ITALIC);
+                            }
+                            spans.push(Span::styled(sp.text.clone(), style));
                         }
-                        if sp.bold {
-                            style = style.add_modifier(Modifier::BOLD);
-                        }
-                        if sp.italic {
-                            style = style.add_modifier(Modifier::ITALIC);
-                        }
-                        spans.push(Span::styled(sp.text.clone(), style));
                     }
                     Line::from(spans)
                 })
@@ -410,13 +485,27 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
 
             if *truncated && rendered.len() < inner_height {
                 rendered.push(Line::from(Span::styled(
-                    format!(" … truncated ({total_lines} total lines)"),
+                    format!("      … truncated ({total_lines} total lines)"),
                     Style::default().fg(theme.subtle),
                 )));
             }
 
             frame.render_widget(Paragraph::new(rendered).block(block), area);
         }
+    }
+}
+
+fn boost_contrast(r: u8, g: u8, b: u8) -> Color {
+    // Lift very dim grey syntect spans so they stay legible on dark Mono themes
+    let luma = (r as u16 * 299 + g as u16 * 587 + b as u16 * 114) / 1000;
+    if luma < 115 {
+        Color::Rgb(
+            r.saturating_add(40),
+            g.saturating_add(44),
+            b.saturating_add(52),
+        )
+    } else {
+        Color::Rgb(r, g, b)
     }
 }
 
@@ -432,7 +521,10 @@ fn render_status_bar(frame: &mut Frame, state: &AppState, area: Rect) {
         };
         let p = Paragraph::new(Line::from(vec![
             Span::styled(" ● ", Style::default().fg(color)),
-            Span::styled(notice.text.clone(), Style::default().fg(color)),
+            Span::styled(
+                notice.text.clone(),
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ),
         ]));
         frame.render_widget(p, area);
         return;
@@ -453,12 +545,14 @@ fn render_status_bar(frame: &mut Frame, state: &AppState, area: Rect) {
             format!(" {perms} "),
             Style::default().fg(theme.cyan),
         ));
+        spans.push(Span::styled("│ ", Style::default().fg(theme.border)));
         spans.push(Span::styled(
             format!("{} ", format_size(entry.size)),
-            Style::default().fg(theme.fg),
+            Style::default().fg(theme.orange),
         ));
+        spans.push(Span::styled("│ ", Style::default().fg(theme.border)));
         spans.push(Span::styled(
-            format!(" {modified} "),
+            format!("{modified} "),
             Style::default().fg(theme.subtle),
         ));
         if let Some(target) = &entry.symlink_target {
@@ -483,10 +577,13 @@ fn render_status_bar(frame: &mut Frame, state: &AppState, area: Rect) {
 
 fn render_footer(frame: &mut Frame, state: &AppState, area: Rect) {
     let theme = state.theme;
-    let key_style = Style::default()
+    let bar_style = Style::default().bg(theme.surface).fg(theme.fg);
+    frame.render_widget(Block::default().style(bar_style), area);
+
+    let key_style = bar_style
         .fg(theme.highlight)
         .add_modifier(Modifier::BOLD);
-    let act_style = Style::default().fg(theme.subtle);
+    let act_style = bar_style.fg(theme.subtle);
 
     let hints = if area.width >= 95 {
         vec![
@@ -513,6 +610,8 @@ fn render_footer(frame: &mut Frame, state: &AppState, area: Rect) {
         vec![
             Span::styled(" hjkl", key_style),
             Span::styled(" nav  ", act_style),
+            Span::styled("T", key_style),
+            Span::styled(" theme  ", act_style),
             Span::styled("?", key_style),
             Span::styled(" help  ", act_style),
             Span::styled("q", key_style),
@@ -526,12 +625,13 @@ fn render_footer(frame: &mut Frame, state: &AppState, area: Rect) {
         .constraints([Constraint::Min(10), Constraint::Length(version_width)])
         .split(area);
 
-    frame.render_widget(Paragraph::new(Line::from(hints)), cols[0]);
+    frame.render_widget(Paragraph::new(Line::from(hints)).style(bar_style), cols[0]);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             format!("{VERSION} "),
-            Style::default().fg(theme.subtle),
+            bar_style.fg(theme.brand_accent),
         )))
+        .style(bar_style)
         .alignment(Alignment::Right),
         cols[1],
     );
@@ -551,8 +651,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             };
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(border_color))
-                .style(Style::default().bg(theme.bg).fg(theme.fg))
+                .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
                     format!(" {} ", mutation.title()),
                     Style::default()
@@ -600,9 +701,7 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     " Create File / Directory ",
                     "Trailing '/' creates a directory. Enter continues to confirmation.",
                 ),
-                InputKind::Rename { .. } => {
-                    (" Rename Entry ", "Enter new name and confirm.")
-                }
+                InputKind::Rename { .. } => (" Rename Entry ", "Enter new name and confirm."),
                 InputKind::Filter => (
                     " Live Filter ",
                     "Filters current directory live. Esc or Enter to close.",
@@ -615,8 +714,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             };
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(theme.highlight))
-                .style(Style::default().bg(theme.bg).fg(theme.fg))
+                .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
                     title,
                     Style::default()
@@ -635,7 +735,7 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     Span::styled(
                         format!("{buffer}▏"),
                         Style::default()
-                            .fg(theme.fg)
+                            .fg(theme.selected_fg)
                             .add_modifier(Modifier::BOLD),
                     ),
                 ]),
@@ -647,8 +747,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(theme.highlight))
-                .style(Style::default().bg(theme.bg).fg(theme.fg))
+                .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
                     " Sort Options ",
                     Style::default()
@@ -674,13 +775,15 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
 
             let items: Vec<ListItem> = options
                 .into_iter()
-                .map(|opt| ListItem::new(Line::from(Span::styled(opt, Style::default().fg(theme.fg)))))
+                .map(|opt| {
+                    ListItem::new(Line::from(Span::styled(opt, Style::default().fg(theme.fg))))
+                })
                 .collect();
 
             let list = List::new(items).block(block).highlight_style(
                 Style::default()
                     .bg(theme.selected)
-                    .fg(theme.highlight)
+                    .fg(theme.selected_fg)
                     .add_modifier(Modifier::BOLD),
             );
             let mut list_state = ListState::default();
@@ -688,14 +791,15 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             frame.render_stateful_widget(list, popup, &mut list_state);
         }
         Modal::Theme { cursor } => {
-            let popup = centered_rect(40, 42, area);
+            let popup = centered_rect(52, 62, area);
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(theme.accent))
-                .style(Style::default().bg(theme.bg).fg(theme.fg))
+                .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
-                    " Mono Themes ",
+                    format!(" Mono Themes ({}) — j/k preview, Enter save ", THEMES.len()),
                     Style::default()
                         .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
@@ -709,9 +813,16 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     } else {
                         "○"
                     };
+                    let mode_tag = if t.is_light { "light" } else { "dark " };
                     ListItem::new(Line::from(vec![
                         Span::styled(format!(" {marker} "), Style::default().fg(t.brand_accent)),
-                        Span::styled(t.name, Style::default().fg(theme.fg)),
+                        Span::styled(format!("{:<22}", t.name), Style::default().fg(theme.fg)),
+                        Span::styled("■", Style::default().fg(t.highlight)),
+                        Span::styled("■", Style::default().fg(t.accent)),
+                        Span::styled("■", Style::default().fg(t.success)),
+                        Span::styled("■", Style::default().fg(t.warning)),
+                        Span::styled("■ ", Style::default().fg(t.error)),
+                        Span::styled(mode_tag, Style::default().fg(theme.subtle)),
                     ]))
                 })
                 .collect();
@@ -719,7 +830,7 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             let list = List::new(items).block(block).highlight_style(
                 Style::default()
                     .bg(theme.selected)
-                    .fg(theme.highlight)
+                    .fg(theme.selected_fg)
                     .add_modifier(Modifier::BOLD),
             );
             let mut list_state = ListState::default();
@@ -736,8 +847,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(theme.cyan))
-                .style(Style::default().bg(theme.bg).fg(theme.fg))
+                .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
                     format!(" Search: '{query}' ({}) ", results.len()),
                     Style::default()
@@ -782,7 +894,7 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             let list = List::new(items).block(block).highlight_style(
                 Style::default()
                     .bg(theme.selected)
-                    .fg(theme.highlight)
+                    .fg(theme.selected_fg)
                     .add_modifier(Modifier::BOLD),
             );
             let mut list_state = ListState::default();
@@ -794,8 +906,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(theme.highlight))
-                .style(Style::default().bg(theme.bg).fg(theme.fg))
+                .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
                     format!(" MonoFiles {VERSION} — Keyboard Shortcuts "),
                     Style::default()
@@ -805,11 +918,11 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
 
             let rows = [
                 ("Navigation", ""),
-                ("  j / k / ↑ / ↓", "Move cursor down / up"),
+                ("  j / k / ↑ / ↓ / Wheel", "Move cursor 1 item down / up"),
                 ("  h / l / ← / →", "Parent directory / Enter directory or open file"),
                 ("  g / G", "Jump to top / bottom"),
                 ("  Ctrl+d / Ctrl+u", "Page down / page up"),
-                ("  J / K", "Scroll preview down / up"),
+                ("  J / K / Preview Wheel", "Scroll preview down / up"),
                 ("  ~ / -", "Go to home / previous directory"),
                 ("", ""),
                 ("Selection & Clipboard", ""),
@@ -827,7 +940,7 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                 ("  S / . / R", "Sort menu / Toggle hidden files / Refresh"),
                 ("  t / 1-9 / [ / ]", "New tab / Switch tab / Prev or Next tab"),
                 ("  Ctrl+w", "Close current tab"),
-                ("  T / ? / q", "Theme switcher / Help / Quit"),
+                ("  T / ? / q", "Theme switcher (14 themes) / Help / Quit"),
             ];
 
             let lines: Vec<Line> = rows
@@ -844,7 +957,7 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     } else {
                         Line::from(vec![
                             Span::styled(
-                                format!("{k:<22}"),
+                                format!("{k:<25}"),
                                 Style::default()
                                     .fg(theme.highlight)
                                     .add_modifier(Modifier::BOLD),
@@ -868,23 +981,47 @@ fn entry_icon(entry: &FileEntry) -> &'static str {
     } else if entry.is_executable {
         "*"
     } else {
-        " "
+        "·"
     }
 }
 
-fn entry_base_style(entry: &FileEntry, theme: &crate::adapters::tui::theme::MonoTheme) -> Style {
+fn entry_base_style(entry: &FileEntry, theme: &MonoTheme) -> Style {
     if entry.is_symlink {
-        Style::default().fg(theme.cyan)
-    } else if entry.is_dir() {
-        Style::default()
+        return Style::default().fg(theme.cyan);
+    }
+    if entry.is_dir() {
+        return Style::default()
             .fg(theme.highlight)
-            .add_modifier(Modifier::BOLD)
-    } else if entry.is_executable {
-        Style::default().fg(theme.success)
-    } else if entry.is_hidden {
-        Style::default().fg(theme.subtle)
-    } else {
-        Style::default().fg(theme.fg)
+            .add_modifier(Modifier::BOLD);
+    }
+    if entry.is_executable {
+        return Style::default()
+            .fg(theme.success)
+            .add_modifier(Modifier::BOLD);
+    }
+    if entry.is_hidden {
+        return Style::default().fg(theme.subtle);
+    }
+
+    match entry
+        .extension
+        .as_deref()
+        .map(|s| s.to_lowercase())
+        .as_deref()
+    {
+        Some("md" | "markdown" | "txt" | "rst" | "org" | "pdf") => Style::default().fg(theme.cyan),
+        Some("toml" | "yaml" | "yml" | "json" | "xml" | "ini" | "env" | "lock" | "sql") => {
+            Style::default().fg(theme.warning)
+        }
+        Some("rs" | "go" | "ts" | "tsx" | "js" | "jsx" | "py" | "swift" | "cs" | "java" | "c"
+            | "cpp" | "h") => Style::default().fg(theme.fg),
+        Some("sh" | "zsh" | "bash" | "fish") => Style::default().fg(theme.success),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "ico" | "mp4" | "mov" | "mp3"
+            | "wav") => Style::default().fg(theme.magenta),
+        Some("zip" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "7z" | "rar") => {
+            Style::default().fg(theme.error)
+        }
+        _ => Style::default().fg(theme.fg),
     }
 }
 

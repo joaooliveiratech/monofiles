@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use crossterm::event::{Event, EventStream};
+use crossterm::event::{
+    DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEventKind,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -23,7 +25,7 @@ use crate::adapters::fs::open_in_editor;
 use crate::adapters::tui::event::AppEvent;
 use crate::adapters::tui::state::{AppState, PendingMutation};
 use crate::adapters::tui::update::{
-    SideEffect, handle_app_event, handle_key, request_tab_reload,
+    SideEffect, handle_app_event, handle_key, handle_mouse, request_tab_reload,
 };
 use crate::domain::entry::ClipboardMode;
 use crate::domain::ports::ConfigPort;
@@ -42,7 +44,7 @@ pub async fn run(
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
     terminal.clear()?;
@@ -67,11 +69,17 @@ pub async fn run(
             break Ok(());
         }
 
+        let term_width = terminal.size().map(|s| s.width).unwrap_or(120);
+
         tokio::select! {
             maybe_term = term_events.next() => {
                 match maybe_term {
-                    Some(Ok(Event::Key(key))) => {
+                    Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
                         let effects = handle_key(&mut state, key);
+                        dispatch_effects(effects, &mut state, &service, &config_store, &tx, &mut terminal)?;
+                    }
+                    Some(Ok(Event::Mouse(mouse))) => {
+                        let effects = handle_mouse(&mut state, mouse, term_width);
                         dispatch_effects(effects, &mut state, &service, &config_store, &tx, &mut terminal)?;
                     }
                     Some(Ok(Event::Resize(_, _))) => {}
@@ -90,7 +98,11 @@ pub async fn run(
     };
 
     disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    execute!(
+        terminal.backend_mut(),
+        DisableMouseCapture,
+        LeaveAlternateScreen
+    )?;
     terminal.show_cursor()?;
 
     run_result?;
@@ -203,13 +215,21 @@ fn dispatch_effects(
             }
             SideEffect::OpenEditor(path) => {
                 disable_raw_mode()?;
-                execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+                execute!(
+                    terminal.backend_mut(),
+                    DisableMouseCapture,
+                    LeaveAlternateScreen
+                )?;
                 terminal.show_cursor()?;
 
                 let res = open_in_editor(&path, state.config.editor.as_deref());
 
                 enable_raw_mode()?;
-                execute!(terminal.backend_mut(), EnterAlternateScreen)?;
+                execute!(
+                    terminal.backend_mut(),
+                    EnterAlternateScreen,
+                    EnableMouseCapture
+                )?;
                 terminal.clear()?;
 
                 if let Err(err) = res {

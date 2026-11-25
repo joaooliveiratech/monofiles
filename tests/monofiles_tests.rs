@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use tempfile::tempdir;
@@ -10,7 +10,8 @@ use tempfile::tempdir;
 use monofiles::adapters::config::TomlConfigStore;
 use monofiles::adapters::fs::LocalFsAdapter;
 use monofiles::adapters::tui::state::{AppState, InputKind, Modal, PendingMutation, VERSION};
-use monofiles::adapters::tui::update::{SideEffect, handle_key};
+use monofiles::adapters::tui::theme::THEMES;
+use monofiles::adapters::tui::update::{SideEffect, handle_key, handle_mouse};
 use monofiles::adapters::tui::view;
 use monofiles::domain::config::AppConfig;
 use monofiles::domain::entry::{
@@ -283,4 +284,65 @@ fn tabs_and_responsive_layouts_render_cleanly_with_help_and_version() {
             "footer must show version {VERSION} at {w}x{h}: {footer_row}"
         );
     }
+}
+
+#[test]
+fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
+    let cwd = PathBuf::from("/tmp/demo");
+    let mut state = AppState::new(cwd.clone(), AppConfig::default());
+    state.tab_mut().all_entries = vec![
+        sample_entry("a.md", cwd.join("a.md"), EntryKind::File, 10),
+        sample_entry("b.md", cwd.join("b.md"), EntryKind::File, 20),
+        sample_entry("c.md", cwd.join("c.md"), EntryKind::File, 30),
+        sample_entry("d.md", cwd.join("d.md"), EntryKind::File, 40),
+    ];
+    state.tab_mut().apply_filter(None);
+    assert_eq!(state.tab().cursor, 0);
+
+    let scroll_down_files = MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 35,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+    let scroll_up_files = MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: 35,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let _ = handle_mouse(&mut state, scroll_down_files, 120);
+    assert_eq!(state.tab().cursor, 1, "scroll down must advance by 1 item");
+    let _ = handle_mouse(&mut state, scroll_down_files, 120);
+    assert_eq!(state.tab().cursor, 2, "scroll down must advance by 1 item");
+    let _ = handle_mouse(&mut state, scroll_up_files, 120);
+    assert_eq!(state.tab().cursor, 1, "scroll up must move back by 1 item");
+
+    // Scrolling over preview pane scrolls preview by 1 line without moving file cursor
+    let scroll_down_preview = MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 95,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    };
+    let _ = handle_mouse(&mut state, scroll_down_preview, 120);
+    assert_eq!(state.tab().cursor, 1);
+    assert_eq!(state.tab().preview_scroll, 1);
+}
+
+#[test]
+fn theme_picker_has_14_themes_and_esc_reverts_preview() {
+    assert_eq!(THEMES.len(), 14);
+    let cwd = PathBuf::from("/tmp/demo");
+    let mut state = AppState::new(cwd, AppConfig::default());
+    assert_eq!(state.theme.name, "Tokyo Night");
+
+    let _ = handle_key(&mut state, key(KeyCode::Char('T')));
+    let _ = handle_key(&mut state, key(KeyCode::Char('j')));
+    assert_ne!(state.theme.name, "Tokyo Night");
+
+    // Cancelling with Esc restores configured theme
+    let _ = handle_key(&mut state, key(KeyCode::Esc));
+    assert_eq!(state.theme.name, "Tokyo Night");
 }
