@@ -1,6 +1,12 @@
 /target
 Cargo.lock
-.DS_Store
-*.swp
-*.bak
 monofiles
+.DS_Store
+.env
+.env.*
+*.swp
+*.swo
+*.bak
+*.orig
+.vscode/
+.idea/

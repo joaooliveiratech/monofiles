@@ -17,12 +17,17 @@ use monofiles::usecase::manager::FileManagerService;
     about = "Fast, async terminal file manager inspired by Yazi"
 )]
 struct Cli {
-    /// Directory to open (defaults to current working directory)
-    #[arg(value_name = "PATH")]
+    #[arg(
+        value_name = "PATH",
+        help = "Directory to open (defaults to current working directory)"
+    )]
     path: Option<PathBuf>,
 
-    /// Write the last visited directory to this file on exit (for shell cd integration)
-    #[arg(long = "cwd-file", value_name = "FILE")]
+    #[arg(
+        long = "cwd-file",
+        value_name = "FILE",
+        help = "Write the last visited directory to this file on exit (for shell cd integration)"
+    )]
     cwd_file: Option<PathBuf>,
 }
 

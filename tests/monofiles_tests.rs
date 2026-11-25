@@ -10,13 +10,15 @@ use tempfile::tempdir;
 
 use monofiles::adapters::config::TomlConfigStore;
 use monofiles::adapters::fs::LocalFsAdapter;
+use monofiles::adapters::tui::modals::HELP_ROWS;
 use monofiles::adapters::tui::state::{AppState, InputKind, Modal, PendingMutation, VERSION};
 use monofiles::adapters::tui::theme::THEMES;
 use monofiles::adapters::tui::update::{SideEffect, handle_key, handle_mouse_at};
 use monofiles::adapters::tui::view;
 use monofiles::domain::config::AppConfig;
 use monofiles::domain::entry::{
-    Clipboard, ClipboardMode, EntryKind, FileEntry, PreviewContent, SortField, SortOrder,
+    Clipboard, ClipboardMode, EntryKind, FileEntry, PreviewContent, PreviewLine, SortField,
+    SortOrder,
 };
 use monofiles::domain::ports::ConfigPort;
 use monofiles::usecase::manager::{FileManagerService, validate_single_name};
@@ -66,7 +68,6 @@ fn filesystem_crud_preview_and_search() {
     let fs_adapter = Arc::new(LocalFsAdapter::new());
     let svc = FileManagerService::new(fs_adapter);
 
-    // Create file & directory
     let created_file = svc.create_entry(root, "hello.rs").expect("create file");
     let created_dir = svc.create_entry(root, "subdir/").expect("create dir");
     assert!(created_file.is_file());
@@ -77,7 +78,6 @@ fn filesystem_crud_preview_and_search() {
     fs::write(root.join("blob.bin"), [0u8, 1, 2, 3, 0, 255]).expect("write bin");
     fs::write(created_dir.join("nested_target.txt"), "found").expect("write nested");
 
-    // Listing respects show_hidden and dirs_first
     let visible = svc
         .list_sorted(root, false, SortOrder::default())
         .expect("list visible");
@@ -89,7 +89,6 @@ fn filesystem_crud_preview_and_search() {
         .expect("list all");
     assert!(all.iter().any(|e| e.name == ".secret"));
 
-    // Syntax-highlighted text preview
     let preview = svc
         .load_preview(&created_file, 50, false, SortOrder::default())
         .expect("preview rs");
@@ -103,13 +102,14 @@ fn filesystem_crud_preview_and_search() {
         other => panic!("expected text preview, got {other:?}"),
     }
 
-    // Binary preview
     let bin_preview = svc
         .load_preview(&root.join("blob.bin"), 50, false, SortOrder::default())
         .expect("preview bin");
-    assert!(matches!(bin_preview, PreviewContent::Binary { size: 6, .. }));
+    assert!(matches!(
+        bin_preview,
+        PreviewContent::Binary { size: 6, .. }
+    ));
 
-    // Directory preview
     let dir_preview = svc
         .load_preview(&created_dir, 50, false, SortOrder::default())
         .expect("preview dir");
@@ -118,14 +118,10 @@ fn filesystem_crud_preview_and_search() {
         other => panic!("expected dir preview, got {other:?}"),
     }
 
-    // Rename
-    let renamed = svc
-        .rename_entry(&created_file, "main.rs")
-        .expect("rename");
+    let renamed = svc.rename_entry(&created_file, "main.rs").expect("rename");
     assert!(renamed.exists());
     assert!(!created_file.exists());
 
-    // Copy in same dir generates unique _copy suffix
     let clip = Clipboard {
         mode: ClipboardMode::Copy,
         paths: vec![renamed.clone()],
@@ -134,14 +130,18 @@ fn filesystem_crud_preview_and_search() {
     assert_eq!(copied, 1);
     assert!(root.join("main_copy.rs").exists());
 
-    // Recursive search
+    let self_copy = Clipboard {
+        mode: ClipboardMode::Copy,
+        paths: vec![created_dir.clone()],
+    };
+    assert!(svc.paste_entries(&self_copy, &created_dir).is_err());
+
     let hits = svc
         .search_recursive(root, "nested_target", false, 50)
         .expect("search");
     assert_eq!(hits.len(), 1);
     assert!(hits[0].rel_path.contains("nested_target.txt"));
 
-    // Permanent delete
     let deleted = svc
         .delete_permanent_entries(&[root.join("main_copy.rs")])
         .expect("delete");
@@ -188,7 +188,6 @@ fn all_mutating_actions_require_confirmation_modal() {
     )];
     state.tab_mut().apply_filter(None);
 
-    // 1. Delete (trash) opens confirmation modal and does NOT execute yet
     let effects = handle_key(&mut state, key(KeyCode::Char('d')));
     assert!(effects.is_empty());
     assert!(matches!(
@@ -196,12 +195,10 @@ fn all_mutating_actions_require_confirmation_modal() {
         Modal::Confirm(PendingMutation::Trash { .. })
     ));
 
-    // Cancelling with Esc does not execute
     let effects = handle_key(&mut state, key(KeyCode::Esc));
     assert!(effects.is_empty());
     assert!(matches!(state.modal, Modal::None));
 
-    // 2. Permanent delete requires confirmation, Enter executes
     let effects = handle_key(&mut state, key(KeyCode::Char('D')));
     assert!(effects.is_empty());
     assert!(matches!(
@@ -216,7 +213,6 @@ fn all_mutating_actions_require_confirmation_modal() {
         )]
     ));
 
-    // 3. Create input transitions to confirmation modal on Enter
     let _ = handle_key(&mut state, key(KeyCode::Char('a')));
     assert!(matches!(
         state.modal,
@@ -235,7 +231,6 @@ fn all_mutating_actions_require_confirmation_modal() {
     let _ = handle_key(&mut state, key(KeyCode::Char('n')));
     assert!(matches!(state.modal, Modal::None));
 
-    // 4. Yank + Paste requires confirmation modal
     let _ = handle_key(&mut state, key(KeyCode::Char('y')));
     let effects = handle_key(&mut state, key(KeyCode::Char('p')));
     assert!(effects.is_empty());
@@ -254,8 +249,20 @@ fn tabs_and_responsive_layouts_render_cleanly_with_help_and_version() {
         sample_entry("Cargo.toml", cwd.join("Cargo.toml"), EntryKind::File, 512),
     ];
     state.tab_mut().apply_filter(None);
+    state.tab_mut().preview = PreviewContent::Text {
+        lines: vec![monofiles::domain::entry::PreviewLine {
+            spans: vec![monofiles::domain::entry::PreviewSpan {
+                text: "fn main() {}".to_string(),
+                fg: Some((255, 255, 255)),
+                bold: true,
+                italic: false,
+            }],
+        }],
+        truncated: false,
+        total_lines: 1,
+        language: "Rust".to_string(),
+    };
 
-    // Open a second tab and switch back
     let _ = handle_key(&mut state, key(KeyCode::Char('t')));
     assert_eq!(state.tabs.len(), 2);
     assert_eq!(state.active_tab, 1);
@@ -264,7 +271,6 @@ fn tabs_and_responsive_layouts_render_cleanly_with_help_and_version() {
     let _ = handle_key(&mut state, ctrl('w'));
     assert_eq!(state.tabs.len(), 1);
 
-    // Render across wide (3-col), medium (2-col), and narrow (1-col) terminals
     for (w, h) in [(120, 32), (80, 24), (48, 18)] {
         let backend = TestBackend::new(w, h);
         let mut terminal = Terminal::new(backend).expect("test terminal");
@@ -273,9 +279,7 @@ fn tabs_and_responsive_layouts_render_cleanly_with_help_and_version() {
             .expect("render frame");
 
         let buf = terminal.backend().buffer();
-        let footer_row: String = (0..w)
-            .map(|x| buf[(x, h - 1)].symbol())
-            .collect();
+        let footer_row: String = (0..w).map(|x| buf[(x, h - 1)].symbol()).collect();
         assert!(
             footer_row.contains('?'),
             "footer must show '?' help shortcut at {w}x{h}: {footer_row}"
@@ -314,7 +318,6 @@ fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
     };
 
     let t0 = Instant::now();
-    // Burst of 2 wheel events 5ms apart (macOS wheel notch) must advance ONLY 1 item
     let _ = handle_mouse_at(&mut state, scroll_down_files, 120, t0);
     let _ = handle_mouse_at(
         &mut state,
@@ -328,12 +331,10 @@ fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
         "burst scroll down must coalesce to 1 item"
     );
 
-    // Next distinct notch after coalesce window advances 1 more item
     let t1 = t0 + Duration::from_millis(80);
     let _ = handle_mouse_at(&mut state, scroll_down_files, 120, t1);
     assert_eq!(state.tab().cursor, 2, "next scroll notch advances 1 item");
 
-    // Reversing direction responds immediately
     let _ = handle_mouse_at(
         &mut state,
         scroll_up_files,
@@ -342,7 +343,17 @@ fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
     );
     assert_eq!(state.tab().cursor, 1, "scroll up must move back by 1 item");
 
-    // Scrolling over preview pane scrolls preview by 1 line without moving file cursor
+    state.tab_mut().preview = PreviewContent::Text {
+        lines: vec![
+            PreviewLine::plain("line 1"),
+            PreviewLine::plain("line 2"),
+            PreviewLine::plain("line 3"),
+        ],
+        truncated: false,
+        total_lines: 3,
+        language: "Plain Text".to_string(),
+    };
+
     let scroll_down_preview = MouseEvent {
         kind: MouseEventKind::ScrollDown,
         column: 95,
@@ -357,6 +368,30 @@ fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
     );
     assert_eq!(state.tab().cursor, 1);
     assert_eq!(state.tab().preview_scroll, 1);
+
+    let _ = handle_key(&mut state, key(KeyCode::Char('J')));
+    assert_eq!(state.tab().preview_scroll, 2);
+}
+
+#[test]
+fn help_scroll_is_clamped() {
+    let cwd = PathBuf::from("/tmp/demo");
+    let mut state = AppState::new(cwd, AppConfig::default());
+    let _ = handle_key(&mut state, key(KeyCode::Char('?')));
+    for _ in 0..(HELP_ROWS.len() + 10) {
+        let _ = handle_key(&mut state, key(KeyCode::Char('j')));
+    }
+    match state.modal {
+        Modal::Help { scroll } => assert_eq!(scroll, HELP_ROWS.len() - 1),
+        other => panic!("expected Help modal, got {other:?}"),
+    }
+}
+
+#[test]
+fn truncate_respects_unicode_display_width() {
+    assert_eq!(view::truncate("hello", 5), "hello");
+    assert_eq!(view::truncate("hello world", 6), "hello…");
+    assert_eq!(view::truncate("日本語ファイル", 5), "日本…");
 }
 
 #[test]
@@ -385,7 +420,6 @@ fn theme_picker_has_14_themes_and_esc_reverts_preview() {
     let _ = handle_key(&mut state, key(KeyCode::Char('j')));
     assert_ne!(state.theme.name, "Tokyo Night");
 
-    // Cancelling with Esc restores configured theme
     let _ = handle_key(&mut state, key(KeyCode::Esc));
     assert_eq!(state.theme.name, "Tokyo Night");
 }

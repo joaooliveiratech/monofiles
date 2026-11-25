@@ -4,11 +4,17 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
 use crate::adapters::tui::event::AppEvent;
+use crate::adapters::tui::modals::HELP_ROWS;
 use crate::adapters::tui::state::{AppState, InputKind, Modal, PendingMutation, TabState};
 use crate::adapters::tui::theme::{THEMES, theme_by_name};
 use crate::domain::config::AppConfig;
-use crate::domain::entry::{Clipboard, ClipboardMode, PreviewContent, SortField};
+use crate::domain::entry::{
+    Clipboard, ClipboardMode, EntryKind, PreviewContent, SearchResult, SortField,
+};
 use crate::usecase::manager::{sort_entries, validate_single_name};
+
+const SORT_OPTION_COUNT: usize = 6;
+const SCROLL_COALESCE_WINDOW: Duration = Duration::from_millis(65);
 
 #[derive(Debug, Clone)]
 pub enum SideEffect {
@@ -36,6 +42,26 @@ pub enum SideEffect {
     ExecuteMutation(PendingMutation),
     SaveConfig(AppConfig),
     OpenEditor(PathBuf),
+}
+
+fn step_wrap(current: usize, delta: isize, total: usize) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    if delta >= 0 {
+        (current + (delta as usize % total)) % total
+    } else {
+        (current + total - (delta.unsigned_abs() % total)) % total
+    }
+}
+
+fn clamp_help_scroll(scroll: usize, delta: isize) -> usize {
+    let max_scroll = HELP_ROWS.len().saturating_sub(1);
+    if delta >= 0 {
+        scroll.saturating_add(delta as usize).min(max_scroll)
+    } else {
+        scroll.saturating_sub(delta.unsigned_abs())
+    }
 }
 
 pub fn request_tab_reload(state: &mut AppState, select_name: Option<String>) -> Vec<SideEffect> {
@@ -96,8 +122,6 @@ pub fn request_preview_for_cursor(state: &mut AppState) -> Vec<SideEffect> {
     }
 }
 
-const SCROLL_COALESCE_WINDOW: Duration = Duration::from_millis(65);
-
 pub fn handle_mouse(state: &mut AppState, mouse: MouseEvent, term_width: u16) -> Vec<SideEffect> {
     handle_mouse_at(state, mouse, term_width, Instant::now())
 }
@@ -114,7 +138,6 @@ pub fn handle_mouse_at(
         _ => return Vec::new(),
     };
 
-    // Coalesce burst wheel events (macOS terminals emit 2-3 scroll events per physical notch)
     if let Some((prev_time, prev_dir)) = state.last_scroll
         && prev_dir == delta
         && now.saturating_duration_since(prev_time) < SCROLL_COALESCE_WINDOW
@@ -123,7 +146,7 @@ pub fn handle_mouse_at(
     }
     state.last_scroll = Some((now, delta));
 
-    match state.modal.clone() {
+    match &mut state.modal {
         Modal::None => {
             let in_preview = if term_width >= 100 {
                 mouse.column >= (term_width as u32 * 60 / 100) as u16
@@ -134,63 +157,32 @@ pub fn handle_mouse_at(
             };
 
             if in_preview {
-                let tab = state.tab_mut();
-                if delta > 0 {
-                    tab.preview_scroll = tab.preview_scroll.saturating_add(1);
-                } else {
-                    tab.preview_scroll = tab.preview_scroll.saturating_sub(1);
-                }
+                state.tab_mut().scroll_preview(delta);
                 Vec::new()
             } else {
                 move_cursor(state, delta)
             }
         }
         Modal::Help { scroll } => {
-            let next = if delta > 0 {
-                scroll.saturating_add(1)
-            } else {
-                scroll.saturating_sub(1)
-            };
-            state.modal = Modal::Help { scroll: next };
+            *scroll = clamp_help_scroll(*scroll, delta);
             Vec::new()
         }
         Modal::Theme { cursor } => {
-            let total = THEMES.len();
-            let next = if delta > 0 {
-                (cursor + 1) % total
-            } else {
-                (cursor + total - 1) % total
-            };
-            state.theme = &THEMES[next];
-            state.modal = Modal::Theme { cursor: next };
+            *cursor = step_wrap(*cursor, delta, THEMES.len());
+            state.theme = &THEMES[*cursor];
             Vec::new()
         }
         Modal::Sort { cursor } => {
-            const TOTAL_OPTIONS: usize = 6;
-            let next = if delta > 0 {
-                (cursor + 1) % TOTAL_OPTIONS
-            } else {
-                (cursor + TOTAL_OPTIONS - 1) % TOTAL_OPTIONS
-            };
-            state.modal = Modal::Sort { cursor: next };
+            *cursor = step_wrap(*cursor, delta, SORT_OPTION_COUNT);
             Vec::new()
         }
         Modal::SearchResults {
-            query,
-            results,
-            cursor,
-            loading,
+            results, cursor, ..
         } if !results.is_empty() => {
-            let next = if delta > 0 {
-                (cursor + 1).min(results.len() - 1)
+            *cursor = if delta > 0 {
+                (*cursor + 1).min(results.len() - 1)
             } else {
                 cursor.saturating_sub(1)
-            };
-            state.modal = Modal::SearchResults {
-                query,
-                results,
-                cursor: next,
-                loading,
             };
             Vec::new()
         }
@@ -204,7 +196,8 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
         return Vec::new();
     }
 
-    match state.modal.clone() {
+    let modal = std::mem::replace(&mut state.modal, Modal::None);
+    match modal {
         Modal::None => handle_normal_key(state, key),
         Modal::Help { scroll } => handle_help_key(state, key, scroll),
         Modal::Confirm(mutation) => handle_confirm_key(state, key, mutation),
@@ -218,6 +211,20 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
             loading,
         } => handle_search_results_key(state, key, query, results, cursor, loading),
     }
+}
+
+fn yank_or_cut(state: &mut AppState, mode: ClipboardMode, verb: &str) -> Vec<SideEffect> {
+    let paths = state.tab().target_paths();
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let count = paths.len();
+    state.clipboard = Some(Clipboard { mode, paths });
+    let tab = state.tab_mut();
+    tab.selected.clear();
+    tab.visual_anchor = None;
+    state.set_info(format!("{verb} {count} item(s) to clipboard"));
+    Vec::new()
 }
 
 fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
@@ -244,16 +251,17 @@ fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
         KeyCode::Char('u') if ctrl => move_cursor(state, -15),
         KeyCode::PageUp => move_cursor(state, -15),
         KeyCode::Char('J') => {
-            state.tab_mut().preview_scroll = state.tab().preview_scroll.saturating_add(3);
+            state.tab_mut().scroll_preview(3);
             Vec::new()
         }
         KeyCode::Char('K') => {
-            state.tab_mut().preview_scroll = state.tab().preview_scroll.saturating_sub(3);
+            state.tab_mut().scroll_preview(-3);
             Vec::new()
         }
         KeyCode::Char('h') | KeyCode::Left => enter_parent(state),
-        KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter => enter_or_open(state),
-        KeyCode::Char('o') => open_selected_in_editor(state),
+        KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter | KeyCode::Char('o') => {
+            enter_or_open(state)
+        }
         KeyCode::Char('~') => {
             if let Some(home) = dirs::home_dir() {
                 navigate_to(state, home, None)
@@ -295,9 +303,7 @@ fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
             let tab = state.tab_mut();
             let all_paths: Vec<PathBuf> =
                 tab.visible_entries.iter().map(|e| e.path.clone()).collect();
-            for p in all_paths {
-                tab.selected.insert(p);
-            }
+            tab.selected.extend(all_paths);
             let count = tab.selected.len();
             state.set_info(format!("Selected {count} item(s)"));
             Vec::new()
@@ -320,36 +326,8 @@ fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
                 Vec::new()
             }
         }
-        KeyCode::Char('y') => {
-            let paths = state.tab().target_paths();
-            if paths.is_empty() {
-                return Vec::new();
-            }
-            let count = paths.len();
-            state.clipboard = Some(Clipboard {
-                mode: ClipboardMode::Copy,
-                paths,
-            });
-            state.tab_mut().selected.clear();
-            state.tab_mut().visual_anchor = None;
-            state.set_info(format!("Yanked {count} item(s) to clipboard"));
-            Vec::new()
-        }
-        KeyCode::Char('x') => {
-            let paths = state.tab().target_paths();
-            if paths.is_empty() {
-                return Vec::new();
-            }
-            let count = paths.len();
-            state.clipboard = Some(Clipboard {
-                mode: ClipboardMode::Cut,
-                paths,
-            });
-            state.tab_mut().selected.clear();
-            state.tab_mut().visual_anchor = None;
-            state.set_info(format!("Cut {count} item(s) to clipboard"));
-            Vec::new()
-        }
+        KeyCode::Char('y') => yank_or_cut(state, ClipboardMode::Copy, "Yanked"),
+        KeyCode::Char('x') => yank_or_cut(state, ClipboardMode::Cut, "Cut"),
         KeyCode::Char('p') => {
             if let Some(clipboard) = state.clipboard.clone() {
                 let dest_dir = state.tab().cwd.clone();
@@ -459,11 +437,7 @@ fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
         }
         KeyCode::Char('[') => {
             if state.tabs.len() > 1 {
-                state.active_tab = if state.active_tab == 0 {
-                    state.tabs.len() - 1
-                } else {
-                    state.active_tab - 1
-                };
+                state.active_tab = step_wrap(state.active_tab, -1, state.tabs.len());
                 request_preview_for_cursor(state)
             } else {
                 Vec::new()
@@ -471,7 +445,7 @@ fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
         }
         KeyCode::Char(']') => {
             if state.tabs.len() > 1 {
-                state.active_tab = (state.active_tab + 1) % state.tabs.len();
+                state.active_tab = step_wrap(state.active_tab, 1, state.tabs.len());
                 request_preview_for_cursor(state)
             } else {
                 Vec::new()
@@ -505,20 +479,20 @@ fn handle_normal_key(state: &mut AppState, key: KeyEvent) -> Vec<SideEffect> {
 
 fn handle_help_key(state: &mut AppState, key: KeyEvent, scroll: usize) -> Vec<SideEffect> {
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?') | KeyCode::Enter => {
-            state.modal = Modal::None;
-        }
+        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('?') | KeyCode::Enter => {}
         KeyCode::Char('j') | KeyCode::Down => {
             state.modal = Modal::Help {
-                scroll: scroll.saturating_add(1),
+                scroll: clamp_help_scroll(scroll, 1),
             };
         }
         KeyCode::Char('k') | KeyCode::Up => {
             state.modal = Modal::Help {
-                scroll: scroll.saturating_sub(1),
+                scroll: clamp_help_scroll(scroll, -1),
             };
         }
-        _ => {}
+        _ => {
+            state.modal = Modal::Help { scroll };
+        }
     }
     Vec::new()
 }
@@ -530,16 +504,25 @@ fn handle_confirm_key(
 ) -> Vec<SideEffect> {
     match key.code {
         KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => {
-            state.modal = Modal::None;
             vec![SideEffect::ExecuteMutation(mutation)]
         }
         KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('q') => {
-            state.modal = Modal::None;
             state.set_info("Cancelled");
             Vec::new()
         }
-        _ => Vec::new(),
+        _ => {
+            state.modal = Modal::Confirm(mutation);
+            Vec::new()
+        }
     }
+}
+
+fn apply_live_filter(state: &mut AppState, buffer: &str) -> Vec<SideEffect> {
+    let keep = state.tab().current_entry().map(|e| e.path.clone());
+    let tab = state.tab_mut();
+    tab.filter = buffer.to_string();
+    tab.apply_filter(keep);
+    request_preview_for_cursor(state)
 }
 
 fn handle_input_key(
@@ -549,136 +532,110 @@ fn handle_input_key(
     mut buffer: String,
 ) -> Vec<SideEffect> {
     match key.code {
-        KeyCode::Esc => {
-            state.modal = Modal::None;
-            Vec::new()
-        }
+        KeyCode::Esc => Vec::new(),
         KeyCode::Backspace => {
             buffer.pop();
-            if kind == InputKind::Filter {
-                let keep = state.tab().current_entry().map(|e| e.path.clone());
-                state.tab_mut().filter = buffer.clone();
-                state.tab_mut().apply_filter(keep);
-            }
-            state.modal = Modal::Input { kind, buffer };
-            if matches!(
-                state.modal,
-                Modal::Input {
-                    kind: InputKind::Filter,
-                    ..
-                }
-            ) {
-                request_preview_for_cursor(state)
+            let is_filter = kind == InputKind::Filter;
+            let effects = if is_filter {
+                apply_live_filter(state, &buffer)
             } else {
                 Vec::new()
-            }
+            };
+            state.modal = Modal::Input { kind, buffer };
+            effects
         }
-        KeyCode::Enter => {
-            state.modal = Modal::None;
-            match kind {
-                InputKind::Create => {
-                    let trimmed = buffer.trim();
-                    let name_only = trimmed.trim_end_matches('/');
-                    if let Err(err) = validate_single_name(name_only) {
-                        state.set_error(err.to_string());
-                        return Vec::new();
-                    }
-                    let dir = state.tab().cwd.clone();
-                    state.modal = Modal::Confirm(PendingMutation::Create {
-                        dir,
-                        raw_name: trimmed.to_string(),
-                    });
-                    Vec::new()
+        KeyCode::Enter => match kind {
+            InputKind::Create => {
+                let trimmed = buffer.trim();
+                let name_only = trimmed.trim_end_matches('/');
+                if let Err(err) = validate_single_name(name_only) {
+                    state.set_error(err.to_string());
+                    return Vec::new();
                 }
-                InputKind::Rename { from } => {
-                    let trimmed = buffer.trim();
-                    if let Err(err) = validate_single_name(trimmed) {
-                        state.set_error(err.to_string());
-                        return Vec::new();
-                    }
-                    state.modal = Modal::Confirm(PendingMutation::Rename {
-                        from,
-                        new_name: trimmed.to_string(),
-                    });
-                    Vec::new()
-                }
-                InputKind::Filter => {
-                    let keep = state.tab().current_entry().map(|e| e.path.clone());
-                    state.tab_mut().filter = buffer;
-                    state.tab_mut().apply_filter(keep);
-                    request_preview_for_cursor(state)
-                }
-                InputKind::Find => {
-                    let needle = buffer.trim().to_lowercase();
-                    if !needle.is_empty()
-                        && let Some(idx) = state
-                            .tab()
-                            .visible_entries
-                            .iter()
-                            .position(|e| e.name.to_lowercase().contains(&needle))
-                    {
-                        return jump_cursor(state, idx);
-                    }
-                    state.set_info(format!("No match for '{buffer}'"));
-                    Vec::new()
-                }
-                InputKind::Search => {
-                    let query = buffer.trim().to_string();
-                    if query.is_empty() {
-                        return Vec::new();
-                    }
-                    let req_id = state.next_search_req();
-                    let root = state.tab().cwd.clone();
-                    state.modal = Modal::SearchResults {
-                        query: query.clone(),
-                        results: Vec::new(),
-                        cursor: 0,
-                        loading: true,
-                    };
-                    vec![SideEffect::RunSearch {
-                        req_id,
-                        root,
-                        query,
-                    }]
-                }
+                let dir = state.tab().cwd.clone();
+                state.modal = Modal::Confirm(PendingMutation::Create {
+                    dir,
+                    raw_name: trimmed.to_string(),
+                });
+                Vec::new()
             }
+            InputKind::Rename { from } => {
+                let trimmed = buffer.trim();
+                if let Err(err) = validate_single_name(trimmed) {
+                    state.set_error(err.to_string());
+                    return Vec::new();
+                }
+                state.modal = Modal::Confirm(PendingMutation::Rename {
+                    from,
+                    new_name: trimmed.to_string(),
+                });
+                Vec::new()
+            }
+            InputKind::Filter => apply_live_filter(state, &buffer),
+            InputKind::Find => {
+                let needle = buffer.trim().to_lowercase();
+                if !needle.is_empty()
+                    && let Some(idx) = state
+                        .tab()
+                        .visible_entries
+                        .iter()
+                        .position(|e| e.name.to_lowercase().contains(&needle))
+                {
+                    return jump_cursor(state, idx);
+                }
+                state.set_info(format!("No match for '{buffer}'"));
+                Vec::new()
+            }
+            InputKind::Search => {
+                let query = buffer.trim().to_string();
+                if query.is_empty() {
+                    return Vec::new();
+                }
+                let req_id = state.next_search_req();
+                let root = state.tab().cwd.clone();
+                state.modal = Modal::SearchResults {
+                    query: query.clone(),
+                    results: Vec::new(),
+                    cursor: 0,
+                    loading: true,
+                };
+                vec![SideEffect::RunSearch {
+                    req_id,
+                    root,
+                    query,
+                }]
+            }
+        },
+        KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            buffer.push(c);
+            let is_filter = kind == InputKind::Filter;
+            let effects = if is_filter {
+                apply_live_filter(state, &buffer)
+            } else {
+                Vec::new()
+            };
+            state.modal = Modal::Input { kind, buffer };
+            effects
         }
-        KeyCode::Char(c) => {
-            if !key.modifiers.contains(KeyModifiers::CONTROL) {
-                buffer.push(c);
-                let is_filter = kind == InputKind::Filter;
-                if is_filter {
-                    let keep = state.tab().current_entry().map(|e| e.path.clone());
-                    state.tab_mut().filter = buffer.clone();
-                    state.tab_mut().apply_filter(keep);
-                }
-                state.modal = Modal::Input { kind, buffer };
-                if is_filter {
-                    return request_preview_for_cursor(state);
-                }
-            }
+        _ => {
+            state.modal = Modal::Input { kind, buffer };
             Vec::new()
         }
-        _ => Vec::new(),
     }
 }
 
 fn handle_sort_key(state: &mut AppState, key: KeyEvent, cursor: usize) -> Vec<SideEffect> {
-    const TOTAL_OPTIONS: usize = 6; // 4 fields + reverse + dirs_first
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => {
-            state.modal = Modal::None;
-            Vec::new()
-        }
+        KeyCode::Esc | KeyCode::Char('q') => Vec::new(),
         KeyCode::Char('j') | KeyCode::Down => {
             state.modal = Modal::Sort {
-                cursor: (cursor + 1) % TOTAL_OPTIONS,
+                cursor: step_wrap(cursor, 1, SORT_OPTION_COUNT),
             };
             Vec::new()
         }
         KeyCode::Char('k') | KeyCode::Up => {
             state.modal = Modal::Sort {
-                cursor: (cursor + TOTAL_OPTIONS - 1) % TOTAL_OPTIONS,
+                cursor: step_wrap(cursor, -1, SORT_OPTION_COUNT),
             };
             Vec::new()
         }
@@ -694,7 +651,6 @@ fn handle_sort_key(state: &mut AppState, key: KeyEvent, cursor: usize) -> Vec<Si
                 state.sort.dirs_first = !state.sort.dirs_first;
                 state.config.dirs_first = state.sort.dirs_first;
             }
-            state.modal = Modal::None;
 
             let keep = state.tab().current_entry().map(|e| e.path.clone());
             let sort = state.sort;
@@ -706,26 +662,27 @@ fn handle_sort_key(state: &mut AppState, key: KeyEvent, cursor: usize) -> Vec<Si
             effects.push(SideEffect::SaveConfig(state.config.clone()));
             effects
         }
-        _ => Vec::new(),
+        _ => {
+            state.modal = Modal::Sort { cursor };
+            Vec::new()
+        }
     }
 }
 
 fn handle_theme_key(state: &mut AppState, key: KeyEvent, cursor: usize) -> Vec<SideEffect> {
-    let total = THEMES.len();
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => {
             state.theme = theme_by_name(&state.config.theme);
-            state.modal = Modal::None;
             Vec::new()
         }
         KeyCode::Char('j') | KeyCode::Down => {
-            let next = (cursor + 1) % total;
+            let next = step_wrap(cursor, 1, THEMES.len());
             state.theme = &THEMES[next];
             state.modal = Modal::Theme { cursor: next };
             Vec::new()
         }
         KeyCode::Char('k') | KeyCode::Up => {
-            let next = (cursor + total - 1) % total;
+            let next = step_wrap(cursor, -1, THEMES.len());
             state.theme = &THEMES[next];
             state.modal = Modal::Theme { cursor: next };
             Vec::new()
@@ -734,11 +691,13 @@ fn handle_theme_key(state: &mut AppState, key: KeyEvent, cursor: usize) -> Vec<S
             let chosen = &THEMES[cursor];
             state.theme = chosen;
             state.config.theme = chosen.name.to_string();
-            state.modal = Modal::None;
             state.set_info(format!("Theme switched to {}", chosen.name));
             vec![SideEffect::SaveConfig(state.config.clone())]
         }
-        _ => Vec::new(),
+        _ => {
+            state.modal = Modal::Theme { cursor };
+            Vec::new()
+        }
     }
 }
 
@@ -746,15 +705,12 @@ fn handle_search_results_key(
     state: &mut AppState,
     key: KeyEvent,
     query: String,
-    results: Vec<crate::domain::entry::SearchResult>,
+    results: Vec<SearchResult>,
     cursor: usize,
     loading: bool,
 ) -> Vec<SideEffect> {
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => {
-            state.modal = Modal::None;
-            Vec::new()
-        }
+        KeyCode::Esc | KeyCode::Char('q') => Vec::new(),
         KeyCode::Char('j') | KeyCode::Down if !results.is_empty() => {
             let next = (cursor + 1).min(results.len() - 1);
             state.modal = Modal::SearchResults {
@@ -777,17 +733,27 @@ fn handle_search_results_key(
         }
         KeyCode::Enter => {
             if let Some(hit) = results.get(cursor).cloned() {
-                state.modal = Modal::None;
-                if hit.kind == crate::domain::entry::EntryKind::Directory {
+                if hit.kind == EntryKind::Directory {
                     return navigate_to(state, hit.path, None);
                 } else if let Some(parent) = hit.path.parent() {
-                    let select_name = hit.path.file_name().map(|n| n.to_string_lossy().to_string());
+                    let select_name = hit
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string());
                     return navigate_to(state, parent.to_path_buf(), select_name);
                 }
             }
             Vec::new()
         }
-        _ => Vec::new(),
+        _ => {
+            state.modal = Modal::SearchResults {
+                query,
+                results,
+                cursor,
+                loading,
+            };
+            Vec::new()
+        }
     }
 }
 
@@ -833,17 +799,6 @@ fn enter_parent(state: &mut AppState) -> Vec<SideEffect> {
 }
 
 fn enter_or_open(state: &mut AppState) -> Vec<SideEffect> {
-    let Some(entry) = state.tab().current_entry().cloned() else {
-        return Vec::new();
-    };
-    if entry.is_dir() {
-        navigate_to(state, entry.path, None)
-    } else {
-        vec![SideEffect::OpenEditor(entry.path)]
-    }
-}
-
-fn open_selected_in_editor(state: &mut AppState) -> Vec<SideEffect> {
     let Some(entry) = state.tab().current_entry().cloned() else {
         return Vec::new();
     };
@@ -980,8 +935,9 @@ pub fn handle_app_event(state: &mut AppState, event: AppEvent) -> Vec<SideEffect
             if clear_clipboard {
                 state.clipboard = None;
             }
-            state.tab_mut().selected.clear();
-            state.tab_mut().visual_anchor = None;
+            let tab = state.tab_mut();
+            tab.selected.clear();
+            tab.visual_anchor = None;
             match summary {
                 Ok(msg) => {
                     state.set_info(msg);

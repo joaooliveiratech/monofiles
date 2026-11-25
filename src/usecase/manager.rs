@@ -86,11 +86,22 @@ impl FileManagerService {
             let mut target = dest_dir.join(file_name);
 
             if clipboard.mode == ClipboardMode::Copy && target == *src {
-                target = unique_copy_target(dest_dir, file_name.to_string_lossy().as_ref());
+                target = unique_copy_target(
+                    self.fs.as_ref(),
+                    dest_dir,
+                    file_name.to_string_lossy().as_ref(),
+                );
             }
 
             if clipboard.mode == ClipboardMode::Cut && target == *src {
                 continue;
+            }
+
+            if dest_dir.starts_with(src) {
+                return Err(DomainError::InvalidName(format!(
+                    "cannot paste '{}' inside itself",
+                    src.display()
+                )));
             }
 
             match clipboard.mode {
@@ -153,24 +164,21 @@ pub fn validate_single_name(name: &str) -> Result<(), DomainError> {
     Ok(())
 }
 
-fn unique_copy_target(dest_dir: &Path, file_name: &str) -> PathBuf {
+fn unique_copy_target(fs: &dyn FsPort, dest_dir: &Path, file_name: &str) -> PathBuf {
     let (stem, ext) = match file_name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s, Some(e)),
         _ => (file_name, None),
     };
 
     for idx in 1..10_000 {
-        let suffix = if idx == 1 {
-            "_copy".to_string()
-        } else {
-            format!("_copy_{idx}")
-        };
-        let candidate_name = match ext {
-            Some(e) => format!("{stem}{suffix}.{e}"),
-            None => format!("{stem}{suffix}"),
+        let candidate_name = match (idx, ext) {
+            (1, Some(e)) => format!("{stem}_copy.{e}"),
+            (1, None) => format!("{stem}_copy"),
+            (n, Some(e)) => format!("{stem}_copy_{n}.{e}"),
+            (n, None) => format!("{stem}_copy_{n}"),
         };
         let candidate = dest_dir.join(candidate_name);
-        if !candidate.exists() {
+        if !fs.path_exists(&candidate) {
             return candidate;
         }
     }
@@ -178,7 +186,26 @@ fn unique_copy_target(dest_dir: &Path, file_name: &str) -> PathBuf {
 }
 
 pub fn sort_entries(entries: &mut [FileEntry], sort: SortOrder) {
-    entries.sort_by(|a, b| {
+    let mut indexed: Vec<(usize, String, String)> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let lower_name = e.name.to_lowercase();
+            let lower_ext = if sort.field == SortField::Extension {
+                e.extension
+                    .as_deref()
+                    .map(str::to_lowercase)
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            (i, lower_name, lower_ext)
+        })
+        .collect();
+
+    indexed.sort_by(|(ia, na, ea), (ib, nb, eb)| {
+        let a = &entries[*ia];
+        let b = &entries[*ib];
         if sort.dirs_first {
             match (a.is_dir(), b.is_dir()) {
                 (true, false) => return Ordering::Less,
@@ -188,26 +215,30 @@ pub fn sort_entries(entries: &mut [FileEntry], sort: SortOrder) {
         }
 
         let ord = match sort.field {
-            SortField::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortField::Size => a
-                .size
-                .cmp(&b.size)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            SortField::Modified => a
-                .modified
-                .cmp(&b.modified)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            SortField::Extension => a
-                .extension
-                .as_deref()
-                .unwrap_or("")
-                .to_lowercase()
-                .cmp(&b.extension.as_deref().unwrap_or("").to_lowercase())
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+            SortField::Name => na.cmp(nb),
+            SortField::Size => a.size.cmp(&b.size).then_with(|| na.cmp(nb)),
+            SortField::Modified => a.modified.cmp(&b.modified).then_with(|| na.cmp(nb)),
+            SortField::Extension => ea.cmp(eb).then_with(|| na.cmp(nb)),
         };
 
         if sort.reverse { ord.reverse() } else { ord }
     });
+
+    let mut visited = vec![false; entries.len()];
+    for i in 0..entries.len() {
+        if visited[i] {
+            continue;
+        }
+        let mut curr = i;
+        while !visited[curr] {
+            visited[curr] = true;
+            let next = indexed[curr].0;
+            if !visited[next] {
+                entries.swap(curr, next);
+            }
+            curr = next;
+        }
+    }
 }
 
 pub fn filter_entries(entries: &[FileEntry], query: &str) -> Vec<FileEntry> {

@@ -24,7 +24,7 @@ ratatui = "0.29"
 serde = { version = "1.0", features = ["derive"] }
 syntect = { version = "5.2", default-features = false, features = ["default-fancy"] }
 thiserror = "2.0"
-tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "sync", "fs", "time"] }
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "sync", "time"] }
 toml = "0.8"
 trash = "5.2"
 unicode-width = "0.2"

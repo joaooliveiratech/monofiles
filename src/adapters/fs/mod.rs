@@ -30,6 +30,22 @@ impl LocalFsAdapter {
         }
     }
 
+    fn entry_kind(is_dir: bool, is_file: bool, is_symlink: bool) -> EntryKind {
+        if is_dir {
+            EntryKind::Directory
+        } else if is_file {
+            EntryKind::File
+        } else if is_symlink {
+            EntryKind::Symlink
+        } else {
+            EntryKind::Other
+        }
+    }
+
+    fn exists_including_broken_symlink(path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok()
+    }
+
     fn build_entry(path: PathBuf) -> Result<FileEntry, DomainError> {
         let name = path
             .file_name()
@@ -50,15 +66,11 @@ impl LocalFsAdapter {
             symlink_meta
         };
 
-        let kind = if effective_meta.is_dir() {
-            EntryKind::Directory
-        } else if effective_meta.is_file() {
-            EntryKind::File
-        } else if is_symlink {
-            EntryKind::Symlink
-        } else {
-            EntryKind::Other
-        };
+        let kind = Self::entry_kind(
+            effective_meta.is_dir(),
+            effective_meta.is_file(),
+            is_symlink,
+        );
 
         #[cfg(unix)]
         let (permissions_mode, is_executable) = {
@@ -92,10 +104,29 @@ impl LocalFsAdapter {
     }
 
     fn copy_recursive(src: &Path, dst: &Path) -> Result<(), DomainError> {
-        if dst.exists() {
+        if Self::exists_including_broken_symlink(dst) {
             return Err(DomainError::AlreadyExists(dst.display().to_string()));
         }
+        if dst.starts_with(src) {
+            return Err(DomainError::InvalidName(format!(
+                "cannot copy '{}' into itself",
+                src.display()
+            )));
+        }
         let meta = fs::symlink_metadata(src).map_err(|e| Self::map_io_err(src, e))?;
+        if meta.file_type().is_symlink() {
+            #[cfg(unix)]
+            {
+                let target = fs::read_link(src).map_err(|e| Self::map_io_err(src, e))?;
+                std::os::unix::fs::symlink(target, dst).map_err(|e| Self::map_io_err(dst, e))?;
+                return Ok(());
+            }
+            #[cfg(not(unix))]
+            {
+                fs::copy(src, dst).map_err(|e| Self::map_io_err(dst, e))?;
+                return Ok(());
+            }
+        }
         if meta.is_dir() {
             fs::create_dir_all(dst).map_err(|e| Self::map_io_err(dst, e))?;
             for entry in fs::read_dir(src).map_err(|e| Self::map_io_err(src, e))? {
@@ -112,6 +143,10 @@ impl LocalFsAdapter {
 }
 
 impl FsPort for LocalFsAdapter {
+    fn path_exists(&self, path: &Path) -> bool {
+        Self::exists_including_broken_symlink(path)
+    }
+
     fn list_dir(&self, path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, DomainError> {
         let read_dir = fs::read_dir(path).map_err(|e| Self::map_io_err(path, e))?;
         let mut entries = Vec::new();
@@ -146,7 +181,7 @@ impl FsPort for LocalFsAdapter {
     }
 
     fn create_file(&self, path: &Path) -> Result<(), DomainError> {
-        if path.exists() {
+        if Self::exists_including_broken_symlink(path) {
             return Err(DomainError::AlreadyExists(path.display().to_string()));
         }
         fs::OpenOptions::new()
@@ -158,14 +193,14 @@ impl FsPort for LocalFsAdapter {
     }
 
     fn create_dir(&self, path: &Path) -> Result<(), DomainError> {
-        if path.exists() {
+        if Self::exists_including_broken_symlink(path) {
             return Err(DomainError::AlreadyExists(path.display().to_string()));
         }
         fs::create_dir(path).map_err(|e| Self::map_io_err(path, e))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), DomainError> {
-        if to.exists() {
+        if Self::exists_including_broken_symlink(to) {
             return Err(DomainError::AlreadyExists(to.display().to_string()));
         }
         fs::rename(from, to).map_err(|e| Self::map_io_err(to, e))
@@ -176,16 +211,16 @@ impl FsPort for LocalFsAdapter {
     }
 
     fn move_path(&self, from: &Path, to: &Path) -> Result<(), DomainError> {
-        if to.exists() {
+        if Self::exists_including_broken_symlink(to) {
             return Err(DomainError::AlreadyExists(to.display().to_string()));
         }
         match fs::rename(from, to) {
             Ok(()) => Ok(()),
-            Err(_) => {
-                // Cross-filesystem fallback: copy then remove original
+            Err(err) if err.kind() == ErrorKind::CrossesDevices => {
                 Self::copy_recursive(from, to)?;
                 self.delete_permanent(from)
             }
+            Err(err) => Err(Self::map_io_err(to, err)),
         }
     }
 
@@ -240,15 +275,8 @@ impl FsPort for LocalFsAdapter {
                     .display()
                     .to_string();
                 let meta = entry.metadata().ok();
-                let kind = if entry.file_type().is_dir() {
-                    EntryKind::Directory
-                } else if entry.file_type().is_file() {
-                    EntryKind::File
-                } else if entry.file_type().is_symlink() {
-                    EntryKind::Symlink
-                } else {
-                    EntryKind::Other
-                };
+                let ft = entry.file_type();
+                let kind = Self::entry_kind(ft.is_dir(), ft.is_file(), ft.is_symlink());
                 results.push(SearchResult {
                     path,
                     rel_path,
@@ -265,8 +293,6 @@ impl FsPort for LocalFsAdapter {
     }
 }
 
-/// Launches the configured editor (or `$VISUAL` / `$EDITOR` / `vi`) with discrete arguments.
-/// Never invokes a shell string.
 pub fn open_in_editor(path: &Path, configured_editor: Option<&str>) -> Result<(), DomainError> {
     let editor_str = configured_editor
         .map(str::trim)

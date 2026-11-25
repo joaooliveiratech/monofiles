@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::adapters::tui::theme::{MonoTheme, theme_by_name};
@@ -63,6 +63,11 @@ impl TabState {
 
     pub fn apply_filter(&mut self, keep_path: Option<PathBuf>) {
         self.visible_entries = filter_entries(&self.all_entries, &self.filter);
+        if let Some(anchor) = self.visual_anchor
+            && anchor >= self.visible_entries.len()
+        {
+            self.visual_anchor = None;
+        }
         if let Some(target) = keep_path
             && let Some(idx) = self.visible_entries.iter().position(|e| e.path == target)
         {
@@ -74,6 +79,19 @@ impl TabState {
         } else if self.cursor >= self.visible_entries.len() {
             self.cursor = self.visible_entries.len() - 1;
         }
+    }
+
+    pub fn scroll_preview(&mut self, delta: isize) {
+        let max_scroll = match &self.preview {
+            PreviewContent::Text { lines, .. } => lines.len().saturating_sub(1),
+            _ => 0,
+        };
+        let next = if delta >= 0 {
+            self.preview_scroll.saturating_add(delta as usize)
+        } else {
+            self.preview_scroll.saturating_sub(delta.unsigned_abs())
+        };
+        self.preview_scroll = next.min(max_scroll);
     }
 
     pub fn target_paths(&self) -> Vec<PathBuf> {
@@ -127,6 +145,21 @@ pub enum PendingMutation {
     },
 }
 
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+fn append_path_summary(lines: &mut Vec<String>, paths: &[PathBuf]) {
+    for p in paths.iter().take(5) {
+        lines.push(format!("  • {}", display_name(p)));
+    }
+    if paths.len() > 5 {
+        lines.push(format!("  … and {} more", paths.len() - 5));
+    }
+}
+
 impl PendingMutation {
     pub fn title(&self) -> &'static str {
         match self {
@@ -161,12 +194,7 @@ impl PendingMutation {
                 format!("Inside: {}", dir.display()),
             ],
             PendingMutation::Rename { from, new_name } => vec![
-                format!(
-                    "From: {}",
-                    from.file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| from.display().to_string())
-                ),
+                format!("From: {}", display_name(from)),
                 format!("To:   {}", new_name.trim()),
             ],
             PendingMutation::Paste {
@@ -182,30 +210,12 @@ impl PendingMutation {
                     clipboard.paths.len(),
                     dest_dir.display()
                 )];
-                for p in clipboard.paths.iter().take(5) {
-                    let name = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| p.display().to_string());
-                    lines.push(format!("  • {name}"));
-                }
-                if clipboard.paths.len() > 5 {
-                    lines.push(format!("  … and {} more", clipboard.paths.len() - 5));
-                }
+                append_path_summary(&mut lines, &clipboard.paths);
                 lines
             }
             PendingMutation::Trash { paths } => {
                 let mut lines = vec![format!("Move {} item(s) to OS Trash?", paths.len())];
-                for p in paths.iter().take(5) {
-                    let name = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| p.display().to_string());
-                    lines.push(format!("  • {name}"));
-                }
-                if paths.len() > 5 {
-                    lines.push(format!("  … and {} more", paths.len() - 5));
-                }
+                append_path_summary(&mut lines, paths);
                 lines
             }
             PendingMutation::DeletePermanent { paths } => {
@@ -213,16 +223,7 @@ impl PendingMutation {
                     "PERMANENTLY delete {} item(s)? This cannot be undone!",
                     paths.len()
                 )];
-                for p in paths.iter().take(5) {
-                    let name = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| p.display().to_string());
-                    lines.push(format!("  • {name}"));
-                }
-                if paths.len() > 5 {
-                    lines.push(format!("  … and {} more", paths.len() - 5));
-                }
+                append_path_summary(&mut lines, paths);
                 lines
             }
         }

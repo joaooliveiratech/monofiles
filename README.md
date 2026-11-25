@@ -12,6 +12,10 @@
 
 **Blazing-fast, async terminal file manager inspired by [Yazi](https://github.com/sxyazi/yazi).** Written in Rust with [Ratatui](https://ratatui.rs/) and [Tokio](https://tokio.rs/), designed to match the Mono suite (`monogit`, `monostack`, `monobox`) with Tokyo Night styling, confirmation guards for every mutating action, and zero telemetry.
 
+<p align="center">
+  <img src="assets/preview.svg" alt="MonoFiles 3-column Miller layout with syntax-highlighted preview" width="100%">
+</p>
+
 ---
 
 ## Documentation

@@ -1,0 +1,319 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="590" viewBox="0 0 1040 590">
+<defs><clipPath id="win"><rect x="0" y="0" width="100%" height="100%" rx="12" ry="12"/></clipPath></defs>
+<g clip-path="url(#win)">
+<rect x="0" y="0" width="1040" height="590" fill="#16161e"/>
+<rect x="0" y="0" width="1040" height="36" fill="#1f2335"/>
+<circle cx="22" cy="18" r="6" fill="#f7768e"/>
+<circle cx="42" cy="18" r="6" fill="#e0af68"/>
+<circle cx="62" cy="18" r="6" fill="#9ece6a"/>
+<text x="520.0" y="22" text-anchor="middle" fill="#a9b1d6" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600">monofiles — ~/dev/monofiles/src</text>
+<rect x="16.0" y="36.0" width="1008.5" height="18.0" fill="#1f2335"/>
+<rect x="24.4" y="108.0" width="168.5" height="18.0" fill="#2e3c64"/>
+<rect x="209.2" y="144.0" width="403.7" height="18.0" fill="#2e3c64"/>
+<rect x="16.0" y="558.0" width="1008.5" height="18.0" fill="#1f2335"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">
+<text x="16.0" y="49.5" fill="#e2e8f0" font-weight="700"> Mono</text>
+<text x="58.0" y="49.5" fill="#b8ff3d" font-weight="700">Files </text>
+<text x="108.4" y="49.5" fill="#3b4261">│ </text>
+<text x="125.2" y="49.5" fill="#7aa2f7" font-weight="700">~/dev/monofiles/src</text>
+<text x="965.2" y="49.5" fill="#bb9af7"> Name↓ </text>
+<text x="16.0" y="67.5" fill="#3b4261">╭</text>
+<text x="24.4" y="67.5" fill="#565f89"> Parent </text>
+<text x="91.6" y="67.5" fill="#3b4261">────────────╮</text>
+<text x="200.8" y="67.5" fill="#7aa2f7">╭</text>
+<text x="209.2" y="67.5" fill="#7aa2f7" font-weight="700"> Files (5/5) </text>
+<text x="318.4" y="67.5" fill="#7aa2f7">───────────────────────────────────╮</text>
+<text x="620.8" y="67.5" fill="#3b4261">╭</text>
+<text x="629.2" y="67.5" fill="#bb9af7" font-weight="700"> Preview · Rust (70L) </text>
+<text x="814.0" y="67.5" fill="#3b4261">────────────────────────╮</text>
+<text x="16.0" y="85.5" fill="#3b4261">│</text>
+<text x="24.4" y="85.5" fill="#7aa2f7" font-weight="700"> ▸ docs</text>
+<text x="192.4" y="85.5" fill="#3b4261">│</text>
+<text x="200.8" y="85.5" fill="#7aa2f7">│</text>
+<text x="226.0" y="85.5" fill="#7aa2f7" font-weight="700">▸ adapters</text>
+<text x="612.4" y="85.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="85.5" fill="#3b4261">│</text>
+<text x="629.2" y="85.5" fill="#565f89">   1 </text>
+<text x="671.2" y="85.5" fill="#3b4261">│ </text>
+<text x="688.0" y="85.5" fill="#cc99cc">use</text>
+<text x="713.2" y="85.5" fill="#d3d0c8"> std::fs;</text>
+<text x="1015.6" y="85.5" fill="#3b4261">│</text>
+<text x="16.0" y="103.5" fill="#3b4261">│</text>
+<text x="24.4" y="103.5" fill="#7aa2f7" font-weight="700"> ▸ examples</text>
+<text x="192.4" y="103.5" fill="#3b4261">│</text>
+<text x="200.8" y="103.5" fill="#7aa2f7">│</text>
+<text x="226.0" y="103.5" fill="#7aa2f7" font-weight="700">▸ domain</text>
+<text x="612.4" y="103.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="103.5" fill="#3b4261">│</text>
+<text x="629.2" y="103.5" fill="#565f89">   2 </text>
+<text x="671.2" y="103.5" fill="#3b4261">│ </text>
+<text x="688.0" y="103.5" fill="#cc99cc">use</text>
+<text x="713.2" y="103.5" fill="#d3d0c8"> std::path::PathBuf;</text>
+<text x="1015.6" y="103.5" fill="#3b4261">│</text>
+<text x="16.0" y="121.5" fill="#3b4261">│</text>
+<text x="24.4" y="121.5" fill="#ffffff" font-weight="700"> ▸ src</text>
+<text x="192.4" y="121.5" fill="#3b4261">│</text>
+<text x="200.8" y="121.5" fill="#7aa2f7">│</text>
+<text x="226.0" y="121.5" fill="#7aa2f7" font-weight="700">▸ usecase</text>
+<text x="612.4" y="121.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="121.5" fill="#3b4261">│</text>
+<text x="629.2" y="121.5" fill="#565f89">   3 </text>
+<text x="671.2" y="121.5" fill="#3b4261">│ </text>
+<text x="688.0" y="121.5" fill="#cc99cc">use</text>
+<text x="713.2" y="121.5" fill="#d3d0c8"> std::sync::Arc;</text>
+<text x="1015.6" y="121.5" fill="#3b4261">│</text>
+<text x="16.0" y="139.5" fill="#3b4261">│</text>
+<text x="24.4" y="139.5" fill="#7aa2f7" font-weight="700"> ▸ target</text>
+<text x="192.4" y="139.5" fill="#3b4261">│</text>
+<text x="200.8" y="139.5" fill="#7aa2f7">│</text>
+<text x="226.0" y="139.5" fill="#c0caf5">· lib.rs                                  </text>
+<text x="578.8" y="139.5" fill="#565f89">51B </text>
+<text x="612.4" y="139.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="139.5" fill="#3b4261">│</text>
+<text x="629.2" y="139.5" fill="#565f89">   4 </text>
+<text x="671.2" y="139.5" fill="#3b4261">│ </text>
+<text x="1015.6" y="139.5" fill="#3b4261">│</text>
+<text x="16.0" y="157.5" fill="#3b4261">│</text>
+<text x="24.4" y="157.5" fill="#7aa2f7" font-weight="700"> ▸ tests</text>
+<text x="192.4" y="157.5" fill="#3b4261">│</text>
+<text x="200.8" y="157.5" fill="#7aa2f7">│</text>
+<text x="209.2" y="157.5" fill="#b8ff3d" font-weight="700">▎ </text>
+<text x="226.0" y="157.5" fill="#c0caf5">· </text>
+<text x="242.8" y="157.5" fill="#ffffff" font-weight="700">main.rs</text>
+<text x="570.4" y="157.5" fill="#7dcfff">1.9K </text>
+<text x="612.4" y="157.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="157.5" fill="#3b4261">│</text>
+<text x="629.2" y="157.5" fill="#565f89">   5 </text>
+<text x="671.2" y="157.5" fill="#3b4261">│ </text>
+<text x="688.0" y="157.5" fill="#cc99cc">use</text>
+<text x="713.2" y="157.5" fill="#d3d0c8"> anyhow::{Context, Result};</text>
+<text x="1015.6" y="157.5" fill="#3b4261">│</text>
+<text x="16.0" y="175.5" fill="#3b4261">│</text>
+<text x="24.4" y="175.5" fill="#7dcfff"> · AGENTS.md</text>
+<text x="192.4" y="175.5" fill="#3b4261">│</text>
+<text x="200.8" y="175.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="175.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="175.5" fill="#3b4261">│</text>
+<text x="629.2" y="175.5" fill="#565f89">   6 </text>
+<text x="671.2" y="175.5" fill="#3b4261">│ </text>
+<text x="688.0" y="175.5" fill="#cc99cc">use</text>
+<text x="713.2" y="175.5" fill="#d3d0c8"> clap::Parser;</text>
+<text x="1015.6" y="175.5" fill="#3b4261">│</text>
+<text x="16.0" y="193.5" fill="#3b4261">│</text>
+<text x="24.4" y="193.5" fill="#e0af68"> · Cargo.lock</text>
+<text x="192.4" y="193.5" fill="#3b4261">│</text>
+<text x="200.8" y="193.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="193.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="193.5" fill="#3b4261">│</text>
+<text x="629.2" y="193.5" fill="#565f89">   7 </text>
+<text x="671.2" y="193.5" fill="#3b4261">│ </text>
+<text x="1015.6" y="193.5" fill="#3b4261">│</text>
+<text x="16.0" y="211.5" fill="#3b4261">│</text>
+<text x="24.4" y="211.5" fill="#e0af68"> · Cargo.toml</text>
+<text x="192.4" y="211.5" fill="#3b4261">│</text>
+<text x="200.8" y="211.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="211.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="211.5" fill="#3b4261">│</text>
+<text x="629.2" y="211.5" fill="#565f89">   8 </text>
+<text x="671.2" y="211.5" fill="#3b4261">│ </text>
+<text x="688.0" y="211.5" fill="#cc99cc">use</text>
+<text x="713.2" y="211.5" fill="#d3d0c8"> monofiles::adapters::config::TomlCo</text>
+<text x="1015.6" y="211.5" fill="#3b4261">│</text>
+<text x="16.0" y="229.5" fill="#3b4261">│</text>
+<text x="24.4" y="229.5" fill="#7dcfff"> · CONTRIBUTING.md</text>
+<text x="192.4" y="229.5" fill="#3b4261">│</text>
+<text x="200.8" y="229.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="229.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="229.5" fill="#3b4261">│</text>
+<text x="629.2" y="229.5" fill="#565f89">   9 </text>
+<text x="671.2" y="229.5" fill="#3b4261">│ </text>
+<text x="688.0" y="229.5" fill="#cc99cc">use</text>
+<text x="713.2" y="229.5" fill="#d3d0c8"> monofiles::adapters::fs::LocalFsAda</text>
+<text x="1015.6" y="229.5" fill="#3b4261">│</text>
+<text x="16.0" y="247.5" fill="#3b4261">│</text>
+<text x="24.4" y="247.5" fill="#c0caf5"> · LICENSE          </text>
+<text x="192.4" y="247.5" fill="#3b4261">│</text>
+<text x="200.8" y="247.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="247.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="247.5" fill="#3b4261">│</text>
+<text x="629.2" y="247.5" fill="#565f89">  10 </text>
+<text x="671.2" y="247.5" fill="#3b4261">│ </text>
+<text x="688.0" y="247.5" fill="#cc99cc">use</text>
+<text x="713.2" y="247.5" fill="#d3d0c8"> monofiles::adapters::tui;</text>
+<text x="1015.6" y="247.5" fill="#3b4261">│</text>
+<text x="16.0" y="265.5" fill="#3b4261">│</text>
+<text x="24.4" y="265.5" fill="#c0caf5"> · Makefile         </text>
+<text x="192.4" y="265.5" fill="#3b4261">│</text>
+<text x="200.8" y="265.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="265.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="265.5" fill="#3b4261">│</text>
+<text x="629.2" y="265.5" fill="#565f89">  11 </text>
+<text x="671.2" y="265.5" fill="#3b4261">│ </text>
+<text x="688.0" y="265.5" fill="#cc99cc">use</text>
+<text x="713.2" y="265.5" fill="#d3d0c8"> monofiles::usecase::manager::FileMa</text>
+<text x="1015.6" y="265.5" fill="#3b4261">│</text>
+<text x="16.0" y="283.5" fill="#3b4261">│</text>
+<text x="24.4" y="283.5" fill="#7dcfff"> · README.md</text>
+<text x="192.4" y="283.5" fill="#3b4261">│</text>
+<text x="200.8" y="283.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="283.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="283.5" fill="#3b4261">│</text>
+<text x="629.2" y="283.5" fill="#565f89">  12 </text>
+<text x="671.2" y="283.5" fill="#3b4261">│ </text>
+<text x="1015.6" y="283.5" fill="#3b4261">│</text>
+<text x="16.0" y="301.5" fill="#3b4261">│</text>
+<text x="24.4" y="301.5" fill="#7dcfff"> · RULES.md</text>
+<text x="192.4" y="301.5" fill="#3b4261">│</text>
+<text x="200.8" y="301.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="301.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="301.5" fill="#3b4261">│</text>
+<text x="629.2" y="301.5" fill="#565f89">  13 </text>
+<text x="671.2" y="301.5" fill="#3b4261">│ </text>
+<text x="688.0" y="301.5" fill="#d3d0c8">#[</text>
+<text x="704.8" y="301.5" fill="#f2777a">derive</text>
+<text x="755.2" y="301.5" fill="#d3d0c8">(Debug, Parser)]</text>
+<text x="1015.6" y="301.5" fill="#3b4261">│</text>
+<text x="16.0" y="319.5" fill="#3b4261">│</text>
+<text x="192.4" y="319.5" fill="#3b4261">│</text>
+<text x="200.8" y="319.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="319.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="319.5" fill="#3b4261">│</text>
+<text x="629.2" y="319.5" fill="#565f89">  14 </text>
+<text x="671.2" y="319.5" fill="#3b4261">│ </text>
+<text x="688.0" y="319.5" fill="#d3d0c8">#[</text>
+<text x="704.8" y="319.5" fill="#f2777a">command</text>
+<text x="763.6" y="319.5" fill="#d3d0c8">(</text>
+<text x="1015.6" y="319.5" fill="#3b4261">│</text>
+<text x="16.0" y="337.5" fill="#3b4261">│</text>
+<text x="192.4" y="337.5" fill="#3b4261">│</text>
+<text x="200.8" y="337.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="337.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="337.5" fill="#3b4261">│</text>
+<text x="629.2" y="337.5" fill="#565f89">  15 </text>
+<text x="671.2" y="337.5" fill="#3b4261">│ </text>
+<text x="688.0" y="337.5" fill="#d3d0c8">    name = &quot;</text>
+<text x="788.8" y="337.5" fill="#99cc99">monofiles</text>
+<text x="864.4" y="337.5" fill="#d3d0c8">&quot;,</text>
+<text x="1015.6" y="337.5" fill="#3b4261">│</text>
+<text x="16.0" y="355.5" fill="#3b4261">│</text>
+<text x="192.4" y="355.5" fill="#3b4261">│</text>
+<text x="200.8" y="355.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="355.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="355.5" fill="#3b4261">│</text>
+<text x="629.2" y="355.5" fill="#565f89">  16 </text>
+<text x="671.2" y="355.5" fill="#3b4261">│ </text>
+<text x="688.0" y="355.5" fill="#d3d0c8">    version,</text>
+<text x="1015.6" y="355.5" fill="#3b4261">│</text>
+<text x="16.0" y="373.5" fill="#3b4261">│</text>
+<text x="192.4" y="373.5" fill="#3b4261">│</text>
+<text x="200.8" y="373.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="373.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="373.5" fill="#3b4261">│</text>
+<text x="629.2" y="373.5" fill="#565f89">  17 </text>
+<text x="671.2" y="373.5" fill="#3b4261">│ </text>
+<text x="688.0" y="373.5" fill="#d3d0c8">    about = &quot;</text>
+<text x="797.2" y="373.5" fill="#99cc99">Fast, async terminal file </text>
+<text x="1015.6" y="373.5" fill="#3b4261">│</text>
+<text x="16.0" y="391.5" fill="#3b4261">│</text>
+<text x="192.4" y="391.5" fill="#3b4261">│</text>
+<text x="200.8" y="391.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="391.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="391.5" fill="#3b4261">│</text>
+<text x="629.2" y="391.5" fill="#565f89">  18 </text>
+<text x="671.2" y="391.5" fill="#3b4261">│ </text>
+<text x="688.0" y="391.5" fill="#d3d0c8">)]</text>
+<text x="1015.6" y="391.5" fill="#3b4261">│</text>
+<text x="16.0" y="409.5" fill="#3b4261">│</text>
+<text x="192.4" y="409.5" fill="#3b4261">│</text>
+<text x="200.8" y="409.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="409.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="409.5" fill="#3b4261">│</text>
+<text x="629.2" y="409.5" fill="#565f89">  19 </text>
+<text x="671.2" y="409.5" fill="#3b4261">│ </text>
+<text x="688.0" y="409.5" fill="#cc99cc">struct</text>
+<text x="738.4" y="409.5" fill="#d3d0c8"> Cli {</text>
+<text x="1015.6" y="409.5" fill="#3b4261">│</text>
+<text x="16.0" y="427.5" fill="#3b4261">│</text>
+<text x="192.4" y="427.5" fill="#3b4261">│</text>
+<text x="200.8" y="427.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="427.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="427.5" fill="#3b4261">│</text>
+<text x="629.2" y="427.5" fill="#565f89">  20 </text>
+<text x="671.2" y="427.5" fill="#3b4261">│ </text>
+<text x="688.0" y="427.5" fill="#d3d0c8">    #[arg(</text>
+<text x="1015.6" y="427.5" fill="#3b4261">│</text>
+<text x="16.0" y="445.5" fill="#3b4261">│</text>
+<text x="192.4" y="445.5" fill="#3b4261">│</text>
+<text x="200.8" y="445.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="445.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="445.5" fill="#3b4261">│</text>
+<text x="629.2" y="445.5" fill="#565f89">  21 </text>
+<text x="671.2" y="445.5" fill="#3b4261">│ </text>
+<text x="688.0" y="445.5" fill="#d3d0c8">        value_name = &quot;PATH&quot;,</text>
+<text x="1015.6" y="445.5" fill="#3b4261">│</text>
+<text x="16.0" y="463.5" fill="#3b4261">│</text>
+<text x="192.4" y="463.5" fill="#3b4261">│</text>
+<text x="200.8" y="463.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="463.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="463.5" fill="#3b4261">│</text>
+<text x="629.2" y="463.5" fill="#565f89">  22 </text>
+<text x="671.2" y="463.5" fill="#3b4261">│ </text>
+<text x="688.0" y="463.5" fill="#d3d0c8">        help = &quot;Directory to open (defa</text>
+<text x="1015.6" y="463.5" fill="#3b4261">│</text>
+<text x="16.0" y="481.5" fill="#3b4261">│</text>
+<text x="192.4" y="481.5" fill="#3b4261">│</text>
+<text x="200.8" y="481.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="481.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="481.5" fill="#3b4261">│</text>
+<text x="629.2" y="481.5" fill="#565f89">  23 </text>
+<text x="671.2" y="481.5" fill="#3b4261">│ </text>
+<text x="688.0" y="481.5" fill="#d3d0c8">    )]</text>
+<text x="1015.6" y="481.5" fill="#3b4261">│</text>
+<text x="16.0" y="499.5" fill="#3b4261">│</text>
+<text x="192.4" y="499.5" fill="#3b4261">│</text>
+<text x="200.8" y="499.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="499.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="499.5" fill="#3b4261">│</text>
+<text x="629.2" y="499.5" fill="#565f89">  24 </text>
+<text x="671.2" y="499.5" fill="#3b4261">│ </text>
+<text x="721.6" y="499.5" fill="#f2777a">path</text>
+<text x="755.2" y="499.5" fill="#d3d0c8">: Option&lt;PathBuf&gt;,</text>
+<text x="1015.6" y="499.5" fill="#3b4261">│</text>
+<text x="16.0" y="517.5" fill="#3b4261">│</text>
+<text x="192.4" y="517.5" fill="#3b4261">│</text>
+<text x="200.8" y="517.5" fill="#7aa2f7">│</text>
+<text x="612.4" y="517.5" fill="#7aa2f7">│</text>
+<text x="620.8" y="517.5" fill="#3b4261">│</text>
+<text x="629.2" y="517.5" fill="#565f89">  25 </text>
+<text x="671.2" y="517.5" fill="#3b4261">│ </text>
+<text x="1015.6" y="517.5" fill="#3b4261">│</text>
+<text x="16.0" y="535.5" fill="#3b4261">╰────────────────────╯</text>
+<text x="200.8" y="535.5" fill="#7aa2f7">╰────────────────────────────────────────────────╯</text>
+<text x="620.8" y="535.5" fill="#3b4261">╰──────────────────────────────────────────────╯</text>
+<text x="16.0" y="553.5" fill="#7dcfff"> -rw-r--r-- </text>
+<text x="116.8" y="553.5" fill="#3b4261">│ </text>
+<text x="133.6" y="553.5" fill="#ff9e64">1.9K </text>
+<text x="175.6" y="553.5" fill="#3b4261">│ </text>
+<text x="192.4" y="553.5" fill="#565f89">2026-11-25 11:00 </text>
+<text x="16.0" y="571.5" fill="#7aa2f7" font-weight="700"> hjkl</text>
+<text x="58.0" y="571.5" fill="#565f89"> nav  </text>
+<text x="108.4" y="571.5" fill="#7aa2f7" font-weight="700">a</text>
+<text x="116.8" y="571.5" fill="#565f89"> create  </text>
+<text x="192.4" y="571.5" fill="#7aa2f7" font-weight="700">r</text>
+<text x="200.8" y="571.5" fill="#565f89"> rename  </text>
+<text x="276.4" y="571.5" fill="#7aa2f7" font-weight="700">y/x/p</text>
+<text x="318.4" y="571.5" fill="#565f89"> copy/cut/paste  </text>
+<text x="461.2" y="571.5" fill="#7aa2f7" font-weight="700">d/D</text>
+<text x="486.4" y="571.5" fill="#565f89"> trash/del  </text>
+<text x="587.2" y="571.5" fill="#7aa2f7" font-weight="700">f/s</text>
+<text x="612.4" y="571.5" fill="#565f89"> filter/search  </text>
+<text x="746.8" y="571.5" fill="#7aa2f7" font-weight="700">T</text>
+<text x="755.2" y="571.5" fill="#565f89"> theme  </text>
+<text x="822.4" y="571.5" fill="#7aa2f7" font-weight="700">?</text>
+<text x="830.8" y="571.5" fill="#565f89"> help  </text>
+<text x="889.6" y="571.5" fill="#7aa2f7" font-weight="700">q</text>
+<text x="898.0" y="571.5" fill="#565f89"> quit</text>
+<text x="965.2" y="571.5" fill="#b8ff3d">v0.1.0 </text>
+</g>
+</g>
+</svg>

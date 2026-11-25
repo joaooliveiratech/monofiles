@@ -21,7 +21,7 @@ src/
     ├── mod.rs
     ├── config/             # TOML persistence at ~/.config/monofiles/config.toml (0600)
     ├── fs/                 # Async tokio filesystem + syntect preview + safe Command opener
-    └── tui/                # Ratatui + Crossterm async TUI, themes, Miller columns, modals
+    └── tui/                # Ratatui + Crossterm async TUI, themes, Miller columns, modals.rs
 ```
 
 ## Non-Negotiables

@@ -68,9 +68,12 @@ pub fn preview_file(path: &Path, max_lines: usize) -> Result<PreviewContent, Dom
     let mut rendered = Vec::with_capacity(max_lines.min(total_lines));
     if let Some(theme) = theme {
         let mut highlighter = HighlightLines::new(syntax, theme);
+        let mut line_buf = String::new();
         for line in all_lines.into_iter().take(max_lines) {
-            let line_with_nl = format!("{line}\n");
-            match highlighter.highlight_line(&line_with_nl, &eng.syntax_set) {
+            line_buf.clear();
+            line_buf.push_str(line);
+            line_buf.push('\n');
+            match highlighter.highlight_line(&line_buf, &eng.syntax_set) {
                 Ok(ranges) => {
                     let spans = ranges
                         .into_iter()

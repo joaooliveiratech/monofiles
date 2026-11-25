@@ -5,6 +5,8 @@ use crate::domain::entry::{FileEntry, PreviewContent, SearchResult};
 use crate::domain::error::DomainError;
 
 pub trait FsPort: Send + Sync {
+    fn path_exists(&self, path: &Path) -> bool;
+
     fn list_dir(&self, path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, DomainError>;
 
     fn load_preview(

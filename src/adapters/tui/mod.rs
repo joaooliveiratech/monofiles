@@ -1,4 +1,5 @@
 pub mod event;
+pub mod modals;
 pub mod state;
 pub mod theme;
 pub mod update;
@@ -10,9 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use crossterm::event::{
-    DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEventKind,
-};
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEventKind};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -125,6 +124,7 @@ fn dispatch_effects(
 ) -> Result<()> {
     let show_hidden = state.show_hidden;
     let sort = state.sort;
+    let mut follow_up = Vec::new();
 
     for effect in effects {
         match effect {
@@ -242,95 +242,67 @@ fn dispatch_effects(
                     state.set_error(err.to_string());
                 } else {
                     state.set_info(format!("Closed editor for {}", path.display()));
+                    let keep = state.tab().current_entry().map(|e| e.name.clone());
+                    state.tab_mut().preview_target = None;
+                    follow_up.extend(request_tab_reload(state, keep));
                 }
             }
         }
+    }
+
+    if !follow_up.is_empty() {
+        dispatch_effects(follow_up, state, service, config_store, tx, terminal)?;
     }
     Ok(())
 }
 
 fn execute_mutation(service: &FileManagerService, mutation: PendingMutation) -> AppEvent {
-    match mutation {
-        PendingMutation::Create { dir, raw_name } => match service.create_entry(&dir, &raw_name) {
-            Ok(created) => {
-                let name = created
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string());
-                AppEvent::MutationFinished {
-                    summary: Ok(format!("Created {}", created.display())),
-                    select_name: name,
-                    clear_clipboard: false,
-                }
-            }
-            Err(err) => AppEvent::MutationFinished {
-                summary: Err(err.to_string()),
-                select_name: None,
-                clear_clipboard: false,
-            },
-        },
-        PendingMutation::Rename { from, new_name } => {
-            match service.rename_entry(&from, &new_name) {
-                Ok(renamed) => {
-                    let name = renamed
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string());
-                    AppEvent::MutationFinished {
-                        summary: Ok(format!("Renamed to {}", new_name.trim())),
-                        select_name: name,
-                        clear_clipboard: false,
-                    }
-                }
-                Err(err) => AppEvent::MutationFinished {
-                    summary: Err(err.to_string()),
-                    select_name: None,
-                    clear_clipboard: false,
-                },
-            }
-        }
+    let outcome: Result<(String, Option<String>, bool), String> = match mutation {
+        PendingMutation::Create { dir, raw_name } => service
+            .create_entry(&dir, &raw_name)
+            .map(|created| {
+                let name = created.file_name().map(|n| n.to_string_lossy().to_string());
+                (format!("Created {}", created.display()), name, false)
+            })
+            .map_err(|e| e.to_string()),
+        PendingMutation::Rename { from, new_name } => service
+            .rename_entry(&from, &new_name)
+            .map(|renamed| {
+                let name = renamed.file_name().map(|n| n.to_string_lossy().to_string());
+                (format!("Renamed to {}", new_name.trim()), name, false)
+            })
+            .map_err(|e| e.to_string()),
         PendingMutation::Paste {
             clipboard,
             dest_dir,
         } => {
             let is_cut = clipboard.mode == ClipboardMode::Cut;
             let verb = if is_cut { "Moved" } else { "Copied" };
-            match service.paste_entries(&clipboard, &dest_dir) {
-                Ok(count) => AppEvent::MutationFinished {
-                    summary: Ok(format!("{verb} {count} item(s)")),
-                    select_name: None,
-                    clear_clipboard: is_cut,
-                },
-                Err(err) => AppEvent::MutationFinished {
-                    summary: Err(err.to_string()),
-                    select_name: None,
-                    clear_clipboard: false,
-                },
-            }
+            service
+                .paste_entries(&clipboard, &dest_dir)
+                .map(|count| (format!("{verb} {count} item(s)"), None, is_cut))
+                .map_err(|e| e.to_string())
         }
-        PendingMutation::Trash { paths } => match service.trash_entries(&paths) {
-            Ok(count) => AppEvent::MutationFinished {
-                summary: Ok(format!("Moved {count} item(s) to Trash")),
-                select_name: None,
-                clear_clipboard: false,
-            },
-            Err(err) => AppEvent::MutationFinished {
-                summary: Err(err.to_string()),
-                select_name: None,
-                clear_clipboard: false,
-            },
+        PendingMutation::Trash { paths } => service
+            .trash_entries(&paths)
+            .map(|count| (format!("Moved {count} item(s) to Trash"), None, false))
+            .map_err(|e| e.to_string()),
+        PendingMutation::DeletePermanent { paths } => service
+            .delete_permanent_entries(&paths)
+            .map(|count| (format!("Permanently deleted {count} item(s)"), None, false))
+            .map_err(|e| e.to_string()),
+    };
+
+    match outcome {
+        Ok((msg, select_name, clear_clipboard)) => AppEvent::MutationFinished {
+            summary: Ok(msg),
+            select_name,
+            clear_clipboard,
         },
-        PendingMutation::DeletePermanent { paths } => {
-            match service.delete_permanent_entries(&paths) {
-                Ok(count) => AppEvent::MutationFinished {
-                    summary: Ok(format!("Permanently deleted {count} item(s)")),
-                    select_name: None,
-                    clear_clipboard: false,
-                },
-                Err(err) => AppEvent::MutationFinished {
-                    summary: Err(err.to_string()),
-                    select_name: None,
-                    clear_clipboard: false,
-                },
-            }
-        }
+        Err(err) => AppEvent::MutationFinished {
+            summary: Err(err),
+            select_name: None,
+            clear_clipboard: false,
+        },
     }
 }
