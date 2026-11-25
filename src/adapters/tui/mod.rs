@@ -7,6 +7,7 @@ pub mod view;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use crossterm::event::{
@@ -51,6 +52,7 @@ pub async fn run(
 
     let (tx, mut rx) = mpsc::unbounded_channel::<AppEvent>();
     let mut term_events = EventStream::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
 
     let initial_effects = request_tab_reload(&mut state, None);
     dispatch_effects(
@@ -63,6 +65,7 @@ pub async fn run(
     )?;
 
     let run_result: Result<()> = loop {
+        state.clear_expired_notice(Instant::now());
         terminal.draw(|f| view::render(f, &state))?;
 
         if state.should_quit {
@@ -72,6 +75,9 @@ pub async fn run(
         let term_width = terminal.size().map(|s| s.width).unwrap_or(120);
 
         tokio::select! {
+            _ = tick.tick() => {
+                state.clear_expired_notice(Instant::now());
+            }
             maybe_term = term_events.next() => {
                 match maybe_term {
                     Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {

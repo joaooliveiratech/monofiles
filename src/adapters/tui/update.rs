@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
@@ -95,12 +96,32 @@ pub fn request_preview_for_cursor(state: &mut AppState) -> Vec<SideEffect> {
     }
 }
 
+const SCROLL_COALESCE_WINDOW: Duration = Duration::from_millis(65);
+
 pub fn handle_mouse(state: &mut AppState, mouse: MouseEvent, term_width: u16) -> Vec<SideEffect> {
+    handle_mouse_at(state, mouse, term_width, Instant::now())
+}
+
+pub fn handle_mouse_at(
+    state: &mut AppState,
+    mouse: MouseEvent,
+    term_width: u16,
+    now: Instant,
+) -> Vec<SideEffect> {
     let delta: isize = match mouse.kind {
         MouseEventKind::ScrollDown => 1,
         MouseEventKind::ScrollUp => -1,
         _ => return Vec::new(),
     };
+
+    // Coalesce burst wheel events (macOS terminals emit 2-3 scroll events per physical notch)
+    if let Some((prev_time, prev_dir)) = state.last_scroll
+        && prev_dir == delta
+        && now.saturating_duration_since(prev_time) < SCROLL_COALESCE_WINDOW
+    {
+        return Vec::new();
+    }
+    state.last_scroll = Some((now, delta));
 
     match state.modal.clone() {
         Modal::None => {

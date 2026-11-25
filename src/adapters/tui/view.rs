@@ -205,7 +205,15 @@ fn render_parent_column(frame: &mut Frame, state: &AppState, area: Rect) {
 fn render_current_column(frame: &mut Frame, state: &AppState, area: Rect) {
     let theme = state.theme;
     let tab = state.tab();
-    let count_title = format!(" Files ({}) ", tab.visible_entries.len());
+    let count_title = if tab.visible_entries.is_empty() {
+        " Files (0) ".to_string()
+    } else {
+        format!(
+            " Files ({}/{}) ",
+            tab.cursor + 1,
+            tab.visible_entries.len()
+        )
+    };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -334,7 +342,11 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
     let tab = state.tab();
 
     let title = match &tab.preview {
-        PreviewContent::Text { language, .. } => format!(" Preview · {language} "),
+        PreviewContent::Text {
+            language,
+            total_lines,
+            ..
+        } => format!(" Preview · {language} ({total_lines}L) "),
         PreviewContent::Directory(entries) => format!(" Directory ({}) ", entries.len()),
         PreviewContent::Binary { mime_hint, .. } => format!(" {mime_hint} "),
         _ => " Preview ".to_string(),
@@ -490,7 +502,12 @@ fn render_preview_column(frame: &mut Frame, state: &AppState, area: Rect) {
                 )));
             }
 
-            frame.render_widget(Paragraph::new(rendered).block(block), area);
+            let paragraph = Paragraph::new(rendered).block(block);
+            if is_markdown {
+                frame.render_widget(paragraph.wrap(Wrap { trim: false }), area);
+            } else {
+                frame.render_widget(paragraph, area);
+            }
         }
     }
 }
@@ -585,7 +602,7 @@ fn render_footer(frame: &mut Frame, state: &AppState, area: Rect) {
         .add_modifier(Modifier::BOLD);
     let act_style = bar_style.fg(theme.subtle);
 
-    let hints = if area.width >= 95 {
+    let hints = if area.width >= 112 {
         vec![
             Span::styled(" hjkl", key_style),
             Span::styled(" nav  ", act_style),
@@ -599,6 +616,25 @@ fn render_footer(frame: &mut Frame, state: &AppState, area: Rect) {
             Span::styled(" trash/del  ", act_style),
             Span::styled("f/s", key_style),
             Span::styled(" filter/search  ", act_style),
+            Span::styled("T", key_style),
+            Span::styled(" theme  ", act_style),
+            Span::styled("?", key_style),
+            Span::styled(" help  ", act_style),
+            Span::styled("q", key_style),
+            Span::styled(" quit", act_style),
+        ]
+    } else if area.width >= 82 {
+        vec![
+            Span::styled(" hjkl", key_style),
+            Span::styled(" nav  ", act_style),
+            Span::styled("a", key_style),
+            Span::styled(" new  ", act_style),
+            Span::styled("r", key_style),
+            Span::styled(" rename  ", act_style),
+            Span::styled("d/D", key_style),
+            Span::styled(" del  ", act_style),
+            Span::styled("f/s", key_style),
+            Span::styled(" find  ", act_style),
             Span::styled("T", key_style),
             Span::styled(" theme  ", act_style),
             Span::styled("?", key_style),
@@ -642,7 +678,10 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
     match &state.modal {
         Modal::None => {}
         Modal::Confirm(mutation) => {
-            let popup = centered_rect(60, 42, area);
+            let desc_lines = mutation.description_lines();
+            let height = (desc_lines.len() as u16 + 6).min(area.height.saturating_sub(2));
+            let width = 62u16.min(area.width.saturating_sub(4));
+            let popup = centered_fixed_rect(width, height, area);
             frame.render_widget(Clear, popup);
             let border_color = if mutation.is_destructive() {
                 theme.error
@@ -659,10 +698,17 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     Style::default()
                         .fg(border_color)
                         .add_modifier(Modifier::BOLD),
-                ));
+                ))
+                .title_bottom(
+                    Line::from(Span::styled(
+                        " Enter/y confirm · Esc/n cancel ",
+                        Style::default().fg(theme.subtle),
+                    ))
+                    .alignment(Alignment::Right),
+                );
 
             let mut lines: Vec<Line> = vec![Line::from("")];
-            for desc in mutation.description_lines() {
+            for desc in desc_lines {
                 lines.push(Line::from(Span::styled(
                     format!("  {desc}"),
                     Style::default().fg(theme.fg),
@@ -670,20 +716,22 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             }
             lines.push(Line::from(""));
             lines.push(Line::from(vec![
+                Span::raw("  "),
                 Span::styled(
-                    "  [Enter / y]",
+                    " [Enter / y] Confirm ",
                     Style::default()
+                        .bg(theme.selected)
                         .fg(theme.success)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(" Confirm    ", Style::default().fg(theme.fg)),
+                Span::raw("   "),
                 Span::styled(
-                    "[Esc / n]",
+                    " [Esc / n] Cancel ",
                     Style::default()
+                        .bg(theme.bg)
                         .fg(theme.error)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(" Cancel", Style::default().fg(theme.fg)),
             ]));
 
             frame.render_widget(
@@ -694,17 +742,18 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             );
         }
         Modal::Input { kind, buffer } => {
-            let popup = centered_rect(55, 22, area);
+            let width = 62u16.min(area.width.saturating_sub(4));
+            let popup = centered_fixed_rect(width, 6, area);
             frame.render_widget(Clear, popup);
             let (title, hint) = match kind {
                 InputKind::Create => (
                     " Create File / Directory ",
-                    "Trailing '/' creates a directory. Enter continues to confirmation.",
+                    "Trailing '/' creates a directory.",
                 ),
                 InputKind::Rename { .. } => (" Rename Entry ", "Enter new name and confirm."),
                 InputKind::Filter => (
                     " Live Filter ",
-                    "Filters current directory live. Esc or Enter to close.",
+                    "Filters current directory live as you type.",
                 ),
                 InputKind::Find => (" Find & Jump ", "Jumps to first matching item."),
                 InputKind::Search => (
@@ -722,28 +771,59 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     Style::default()
                         .fg(theme.highlight)
                         .add_modifier(Modifier::BOLD),
-                ));
+                ))
+                .title_bottom(
+                    Line::from(Span::styled(
+                        " Enter confirm · Esc close ",
+                        Style::default().fg(theme.subtle),
+                    ))
+                    .alignment(Alignment::Right),
+                );
 
-            let lines = vec![
-                Line::from(Span::styled(
+            let inner = block.inner(popup);
+            frame.render_widget(block, popup);
+
+            let rows = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                ])
+                .split(inner);
+
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
                     format!(" {hint}"),
                     Style::default().fg(theme.subtle),
-                )),
-                Line::from(""),
-                Line::from(vec![
-                    Span::styled(" > ", Style::default().fg(theme.brand_accent)),
-                    Span::styled(
-                        format!("{buffer}▏"),
-                        Style::default()
-                            .fg(theme.selected_fg)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]),
-            ];
-            frame.render_widget(Paragraph::new(lines).block(block), popup);
+                ))),
+                rows[0],
+            );
+
+            let input_line = Line::from(vec![
+                Span::styled(
+                    " ❯ ",
+                    Style::default()
+                        .bg(theme.bg)
+                        .fg(theme.brand_accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!("{buffer}▏"),
+                    Style::default()
+                        .bg(theme.bg)
+                        .fg(theme.selected_fg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]);
+            frame.render_widget(
+                Paragraph::new(input_line).style(Style::default().bg(theme.bg)),
+                rows[2],
+            );
         }
         Modal::Sort { cursor } => {
-            let popup = centered_rect(42, 42, area);
+            let width = 38u16.min(area.width.saturating_sub(4));
+            let popup = centered_fixed_rect(width, 8, area);
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
@@ -755,7 +835,14 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     Style::default()
                         .fg(theme.highlight)
                         .add_modifier(Modifier::BOLD),
-                ));
+                ))
+                .title_bottom(
+                    Line::from(Span::styled(
+                        " Enter apply · Esc close ",
+                        Style::default().fg(theme.subtle),
+                    ))
+                    .alignment(Alignment::Right),
+                );
 
             let mut options: Vec<String> = SortField::all()
                 .iter()
@@ -791,7 +878,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             frame.render_stateful_widget(list, popup, &mut list_state);
         }
         Modal::Theme { cursor } => {
-            let popup = centered_rect(52, 62, area);
+            let width = 50u16.min(area.width.saturating_sub(4));
+            let height = (THEMES.len() as u16 + 2).min(area.height.saturating_sub(4));
+            let popup = centered_fixed_rect(width, height, area);
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
@@ -799,11 +888,18 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                 .border_style(Style::default().fg(theme.accent))
                 .style(Style::default().bg(theme.surface).fg(theme.fg))
                 .title(Span::styled(
-                    format!(" Mono Themes ({}) — j/k preview, Enter save ", THEMES.len()),
+                    format!(" Mono Themes ({}) ", THEMES.len()),
                     Style::default()
                         .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
-                ));
+                ))
+                .title_bottom(
+                    Line::from(Span::styled(
+                        " j/k preview · Enter save · Esc cancel ",
+                        Style::default().fg(theme.subtle),
+                    ))
+                    .alignment(Alignment::Right),
+                );
 
             let items: Vec<ListItem> = THEMES
                 .iter()
@@ -855,7 +951,14 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     Style::default()
                         .fg(theme.cyan)
                         .add_modifier(Modifier::BOLD),
-                ));
+                ))
+                .title_bottom(
+                    Line::from(Span::styled(
+                        " Enter jump · Esc close ",
+                        Style::default().fg(theme.subtle),
+                    ))
+                    .alignment(Alignment::Right),
+                );
 
             if *loading {
                 let p = Paragraph::new(Line::from(Span::styled(
@@ -902,7 +1005,9 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
             frame.render_stateful_widget(list, popup, &mut list_state);
         }
         Modal::Help { scroll } => {
-            let popup = centered_rect(74, 76, area);
+            let width = 76u16.min(area.width.saturating_sub(4));
+            let height = 27u16.min(area.height.saturating_sub(2));
+            let popup = centered_fixed_rect(width, height, area);
             frame.render_widget(Clear, popup);
             let block = Block::default()
                 .borders(Borders::ALL)
@@ -914,7 +1019,14 @@ fn render_modal(frame: &mut Frame, state: &AppState, area: Rect) {
                     Style::default()
                         .fg(theme.highlight)
                         .add_modifier(Modifier::BOLD),
-                ));
+                ))
+                .title_bottom(
+                    Line::from(Span::styled(
+                        " j/k scroll · Esc / ? close ",
+                        Style::default().fg(theme.subtle),
+                    ))
+                    .alignment(Alignment::Right),
+                );
 
             let rows = [
                 ("Navigation", ""),
@@ -1023,6 +1135,14 @@ fn entry_base_style(entry: &FileEntry, theme: &MonoTheme) -> Style {
         }
         _ => Style::default().fg(theme.fg),
     }
+}
+
+fn centered_fixed_rect(width: u16, height: u16, r: Rect) -> Rect {
+    let w = width.min(r.width);
+    let h = height.min(r.height);
+    let x = r.x + (r.width.saturating_sub(w)) / 2;
+    let y = r.y + (r.height.saturating_sub(h)) / 2;
+    Rect::new(x, y, w, h)
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {

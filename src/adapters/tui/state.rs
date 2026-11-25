@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::adapters::tui::theme::{MonoTheme, theme_by_name};
 use crate::domain::config::AppConfig;
@@ -257,6 +258,7 @@ pub enum Modal {
 pub struct StatusNotice {
     pub text: String,
     pub is_error: bool,
+    pub expires_at: Instant,
 }
 
 #[derive(Debug, Clone)]
@@ -271,6 +273,7 @@ pub struct AppState {
     pub config: AppConfig,
     pub modal: Modal,
     pub notice: Option<StatusNotice>,
+    pub last_scroll: Option<(Instant, isize)>,
     pub should_quit: bool,
     pub dir_req_id: u64,
     pub preview_req_id: u64,
@@ -297,6 +300,7 @@ impl AppState {
             config,
             modal: Modal::None,
             notice: None,
+            last_scroll: None,
             should_quit: false,
             dir_req_id: 0,
             preview_req_id: 0,
@@ -331,6 +335,7 @@ impl AppState {
         self.notice = Some(StatusNotice {
             text: msg.into(),
             is_error: false,
+            expires_at: Instant::now() + Duration::from_secs(3),
         });
     }
 
@@ -338,6 +343,15 @@ impl AppState {
         self.notice = Some(StatusNotice {
             text: msg.into(),
             is_error: true,
+            expires_at: Instant::now() + Duration::from_secs(5),
         });
+    }
+
+    pub fn clear_expired_notice(&mut self, now: Instant) {
+        if let Some(notice) = &self.notice
+            && now >= notice.expires_at
+        {
+            self.notice = None;
+        }
     }
 }

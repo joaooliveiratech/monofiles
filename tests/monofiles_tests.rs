@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
@@ -11,7 +12,7 @@ use monofiles::adapters::config::TomlConfigStore;
 use monofiles::adapters::fs::LocalFsAdapter;
 use monofiles::adapters::tui::state::{AppState, InputKind, Modal, PendingMutation, VERSION};
 use monofiles::adapters::tui::theme::THEMES;
-use monofiles::adapters::tui::update::{SideEffect, handle_key, handle_mouse};
+use monofiles::adapters::tui::update::{SideEffect, handle_key, handle_mouse_at};
 use monofiles::adapters::tui::view;
 use monofiles::domain::config::AppConfig;
 use monofiles::domain::entry::{
@@ -312,11 +313,33 @@ fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
         modifiers: KeyModifiers::NONE,
     };
 
-    let _ = handle_mouse(&mut state, scroll_down_files, 120);
-    assert_eq!(state.tab().cursor, 1, "scroll down must advance by 1 item");
-    let _ = handle_mouse(&mut state, scroll_down_files, 120);
-    assert_eq!(state.tab().cursor, 2, "scroll down must advance by 1 item");
-    let _ = handle_mouse(&mut state, scroll_up_files, 120);
+    let t0 = Instant::now();
+    // Burst of 2 wheel events 5ms apart (macOS wheel notch) must advance ONLY 1 item
+    let _ = handle_mouse_at(&mut state, scroll_down_files, 120, t0);
+    let _ = handle_mouse_at(
+        &mut state,
+        scroll_down_files,
+        120,
+        t0 + Duration::from_millis(5),
+    );
+    assert_eq!(
+        state.tab().cursor,
+        1,
+        "burst scroll down must coalesce to 1 item"
+    );
+
+    // Next distinct notch after coalesce window advances 1 more item
+    let t1 = t0 + Duration::from_millis(80);
+    let _ = handle_mouse_at(&mut state, scroll_down_files, 120, t1);
+    assert_eq!(state.tab().cursor, 2, "next scroll notch advances 1 item");
+
+    // Reversing direction responds immediately
+    let _ = handle_mouse_at(
+        &mut state,
+        scroll_up_files,
+        120,
+        t1 + Duration::from_millis(5),
+    );
     assert_eq!(state.tab().cursor, 1, "scroll up must move back by 1 item");
 
     // Scrolling over preview pane scrolls preview by 1 line without moving file cursor
@@ -326,9 +349,29 @@ fn mouse_scroll_moves_strictly_one_item_and_preview_separately() {
         row: 5,
         modifiers: KeyModifiers::NONE,
     };
-    let _ = handle_mouse(&mut state, scroll_down_preview, 120);
+    let _ = handle_mouse_at(
+        &mut state,
+        scroll_down_preview,
+        120,
+        t1 + Duration::from_millis(90),
+    );
     assert_eq!(state.tab().cursor, 1);
     assert_eq!(state.tab().preview_scroll, 1);
+}
+
+#[test]
+fn status_notice_auto_expires() {
+    let cwd = PathBuf::from("/tmp/demo");
+    let mut state = AppState::new(cwd, AppConfig::default());
+    state.set_info("Theme switched to Tokyo Night");
+    assert!(state.notice.is_some());
+
+    let now = Instant::now();
+    state.clear_expired_notice(now + Duration::from_secs(1));
+    assert!(state.notice.is_some());
+
+    state.clear_expired_notice(now + Duration::from_secs(4));
+    assert!(state.notice.is_none(), "info notice should auto-expire");
 }
 
 #[test]
