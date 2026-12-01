@@ -35,7 +35,7 @@ struct Cli {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    let start_dir = match cli.path {
+    let (start_dir, initial_select) = match cli.path {
         Some(p) => {
             let resolved = if p.is_absolute() {
                 p
@@ -43,15 +43,22 @@ async fn main() -> Result<()> {
                 std::env::current_dir()?.join(p)
             };
             if resolved.is_file() {
-                resolved
+                let select = resolved
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string());
+                let parent = resolved
                     .parent()
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("."))
+                    .unwrap_or_else(|| PathBuf::from("."));
+                (parent, select)
             } else {
-                resolved
+                (resolved, None)
             }
         }
-        None => std::env::current_dir().context("failed to read current directory")?,
+        None => (
+            std::env::current_dir().context("failed to read current directory")?,
+            None,
+        ),
     };
 
     let start_dir = fs::canonicalize(&start_dir).unwrap_or(start_dir);
@@ -59,7 +66,7 @@ async fn main() -> Result<()> {
     let service = FileManagerService::new(fs_adapter);
     let config_store = Arc::new(TomlConfigStore::default());
 
-    let final_cwd = tui::run(start_dir, service, config_store).await?;
+    let final_cwd = tui::run(start_dir, initial_select, service, config_store).await?;
 
     if let Some(cwd_file) = cli.cwd_file {
         fs::write(&cwd_file, final_cwd.display().to_string())

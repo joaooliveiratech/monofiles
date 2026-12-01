@@ -1,7 +1,23 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitFileStatus {
+    Modified,
+    Added,
+    Untracked,
+    Renamed,
+    Conflict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRepoInfo {
+    pub branch: String,
+    pub statuses: HashMap<PathBuf, GitFileStatus>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
@@ -9,6 +25,12 @@ pub enum EntryKind {
     File,
     Symlink,
     Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathStamp {
+    pub modified: Option<SystemTime>,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +101,62 @@ impl Default for SortOrder {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConflictPolicy {
+    #[default]
+    AutoRename,
+    Skip,
+    Overwrite,
+}
+
+impl ConflictPolicy {
+    pub fn next(self) -> Self {
+        match self {
+            ConflictPolicy::AutoRename => ConflictPolicy::Skip,
+            ConflictPolicy::Skip => ConflictPolicy::Overwrite,
+            ConflictPolicy::Overwrite => ConflictPolicy::AutoRename,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ConflictPolicy::AutoRename => "Auto-rename",
+            ConflictPolicy::Skip => "Skip existing",
+            ConflictPolicy::Overwrite => "Overwrite",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentMatch {
+    pub path: PathBuf,
+    pub rel_path: String,
+    pub line_number: usize,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryDetails {
+    pub path: PathBuf,
+    pub kind: EntryKind,
+    pub size: u64,
+    pub permissions_mode: Option<u32>,
+    pub is_symlink: bool,
+    pub symlink_target: Option<PathBuf>,
+    pub created: Option<SystemTime>,
+    pub modified: Option<SystemTime>,
+    pub accessed: Option<SystemTime>,
+    pub sha256: Option<String>,
+    pub item_count: Option<usize>,
+}
+
+pub type Rgb = (u8, u8, u8);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageRow {
+    pub cells: Vec<(Rgb, Rgb)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipboardMode {
     Copy,
@@ -131,6 +209,22 @@ pub enum PreviewContent {
     Binary {
         size: u64,
         mime_hint: String,
+    },
+    Image {
+        width: u32,
+        height: u32,
+        size: u64,
+        format: String,
+        rows: Vec<ImageRow>,
+    },
+    Archive {
+        format: String,
+        entries: Vec<String>,
+        truncated: bool,
+        total_entries: usize,
+    },
+    BrokenSymlink {
+        target: Option<PathBuf>,
     },
     Error(String),
 }

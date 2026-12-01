@@ -11,6 +11,12 @@ sort_field = "name"
 sort_reverse = false
 dirs_first = true
 editor = "nvim"
+mouse = true
+icons = "unicode" # "unicode" | "nerd" | "ascii"
+
+[[bookmarks]]
+name = "dev"
+path = "/Users/you/dev"
 ```
 
 ## Available Themes (14)

@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::domain::entry::{
-    Clipboard, ClipboardMode, FileEntry, PreviewContent, SearchResult, SortField, SortOrder,
+    Clipboard, ClipboardMode, ConflictPolicy, FileEntry, PathStamp, PreviewContent, SearchResult,
+    SortField, SortOrder,
 };
 use crate::domain::error::DomainError;
 use crate::domain::ports::FsPort;
@@ -16,6 +17,10 @@ pub struct FileManagerService {
 impl FileManagerService {
     pub fn new(fs: Arc<dyn FsPort>) -> Self {
         Self { fs }
+    }
+
+    pub fn path_stamp(&self, path: &Path) -> Result<PathStamp, DomainError> {
+        self.fs.path_stamp(path)
     }
 
     pub fn list_sorted(
@@ -78,6 +83,15 @@ impl FileManagerService {
         clipboard: &Clipboard,
         dest_dir: &Path,
     ) -> Result<usize, DomainError> {
+        self.paste_entries_with_policy(clipboard, dest_dir, ConflictPolicy::AutoRename)
+    }
+
+    pub fn paste_entries_with_policy(
+        &self,
+        clipboard: &Clipboard,
+        dest_dir: &Path,
+        policy: ConflictPolicy,
+    ) -> Result<usize, DomainError> {
         let mut count = 0;
         for src in &clipboard.paths {
             let file_name = src.file_name().ok_or_else(|| {
@@ -104,10 +118,46 @@ impl FileManagerService {
                 )));
             }
 
+            if self.fs.path_exists(&target) {
+                match policy {
+                    ConflictPolicy::AutoRename => {
+                        target = unique_copy_target(
+                            self.fs.as_ref(),
+                            dest_dir,
+                            file_name.to_string_lossy().as_ref(),
+                        );
+                    }
+                    ConflictPolicy::Skip => continue,
+                    ConflictPolicy::Overwrite => {
+                        self.fs.delete_permanent(&target)?;
+                    }
+                }
+            }
+
             match clipboard.mode {
                 ClipboardMode::Copy => self.fs.copy_path(src, &target)?,
                 ClipboardMode::Cut => self.fs.move_path(src, &target)?,
             }
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    pub fn bulk_rename_entries(&self, pairs: &[(PathBuf, String)]) -> Result<usize, DomainError> {
+        for (_, new_name) in pairs {
+            validate_single_name(new_name.trim())?;
+        }
+        let mut count = 0;
+        for (from, new_name) in pairs {
+            let trimmed = new_name.trim();
+            let parent = from.parent().ok_or_else(|| {
+                DomainError::InvalidName("cannot rename root directory".to_string())
+            })?;
+            let target = parent.join(trimmed);
+            if target == *from {
+                continue;
+            }
+            self.fs.rename(from, &target)?;
             count += 1;
         }
         Ok(count)

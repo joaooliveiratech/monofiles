@@ -1,11 +1,13 @@
 use std::path::Path;
 
 use crate::domain::config::AppConfig;
-use crate::domain::entry::{FileEntry, PreviewContent, SearchResult};
+use crate::domain::entry::{FileEntry, PathStamp, PreviewContent, SearchResult};
 use crate::domain::error::DomainError;
 
 pub trait FsPort: Send + Sync {
     fn path_exists(&self, path: &Path) -> bool;
+
+    fn path_stamp(&self, path: &Path) -> Result<PathStamp, DomainError>;
 
     fn list_dir(&self, path: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, DomainError>;
 

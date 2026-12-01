@@ -1,21 +1,143 @@
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use ratatui::layout::Rect;
+use ratatui::text::Line;
 
 use crate::adapters::tui::theme::{MonoTheme, theme_by_name};
 use crate::domain::config::AppConfig;
 use crate::domain::entry::{
-    Clipboard, ClipboardMode, FileEntry, PreviewContent, SearchResult, SortOrder,
+    Clipboard, ClipboardMode, ConflictPolicy, ContentMatch, EntryDetails, FileEntry, GitRepoInfo,
+    PreviewContent, SearchResult, SortOrder,
 };
 use crate::usecase::manager::filter_entries;
 
 pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone)]
+pub struct MarkdownCache {
+    pub preview_version: u64,
+    pub width: usize,
+    pub theme_name: &'static str,
+    pub lines: Vec<Line<'static>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LayoutSnapshot {
+    pub tab_rects: Vec<(usize, Rect)>,
+    pub parent_area: Option<Rect>,
+    pub parent_offset: usize,
+    pub current_area: Option<Rect>,
+    pub current_offset: usize,
+    pub preview_area: Option<Rect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TextInput {
+    pub text: String,
+    /// Byte index on a valid UTF-8 char boundary in `0..=text.len()`.
+    pub cursor: usize,
+}
+
+impl TextInput {
+    pub fn new(text: impl Into<String>) -> Self {
+        let text = text.into();
+        let cursor = text.len();
+        Self { text, cursor }
+    }
+
+    pub fn insert_char(&mut self, ch: char) {
+        self.text.insert(self.cursor, ch);
+        self.cursor += ch.len_utf8();
+    }
+
+    pub fn insert_str(&mut self, s: &str) {
+        let clean: String = s.chars().filter(|&c| c != '\n' && c != '\r').collect();
+        self.text.insert_str(self.cursor, &clean);
+        self.cursor += clean.len();
+    }
+
+    pub fn backspace(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let prev = self.prev_char_boundary();
+        self.text.drain(prev..self.cursor);
+        self.cursor = prev;
+    }
+
+    pub fn delete(&mut self) {
+        if self.cursor >= self.text.len() {
+            return;
+        }
+        let next = self.next_char_boundary();
+        self.text.drain(self.cursor..next);
+    }
+
+    pub fn move_left(&mut self) {
+        self.cursor = self.prev_char_boundary();
+    }
+
+    pub fn move_right(&mut self) {
+        self.cursor = self.next_char_boundary();
+    }
+
+    pub fn move_home(&mut self) {
+        self.cursor = 0;
+    }
+
+    pub fn move_end(&mut self) {
+        self.cursor = self.text.len();
+    }
+
+    pub fn clear_to_start(&mut self) {
+        self.text.drain(..self.cursor);
+        self.cursor = 0;
+    }
+
+    pub fn clear_to_end(&mut self) {
+        self.text.truncate(self.cursor);
+    }
+
+    pub fn delete_prev_word(&mut self) {
+        if self.cursor == 0 {
+            return;
+        }
+        let before = &self.text[..self.cursor];
+        let trimmed_end = before.trim_end_matches(char::is_whitespace).len();
+        let word_start = before[..trimmed_end]
+            .rfind(|c: char| c.is_whitespace() || c == '/' || c == '_' || c == '-' || c == '.')
+            .map(|idx| idx + before[idx..].chars().next().map_or(1, char::len_utf8))
+            .unwrap_or(0);
+        self.text.drain(word_start..self.cursor);
+        self.cursor = word_start;
+    }
+
+    fn prev_char_boundary(&self) -> usize {
+        self.text[..self.cursor]
+            .char_indices()
+            .next_back()
+            .map(|(idx, _)| idx)
+            .unwrap_or(0)
+    }
+
+    fn next_char_boundary(&self) -> usize {
+        self.text[self.cursor..]
+            .chars()
+            .next()
+            .map(|c| self.cursor + c.len_utf8())
+            .unwrap_or(self.text.len())
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct TabState {
     pub id: usize,
     pub cwd: PathBuf,
-    pub prev_cwd: Option<PathBuf>,
+    pub back_stack: Vec<PathBuf>,
+    pub forward_stack: Vec<PathBuf>,
     pub parent_entries: Vec<FileEntry>,
     pub all_entries: Vec<FileEntry>,
     pub visible_entries: Vec<FileEntry>,
@@ -26,7 +148,16 @@ pub struct TabState {
     pub preview_target: Option<PathBuf>,
     pub preview: PreviewContent,
     pub preview_scroll: usize,
+    pub pending_preview_line: Option<usize>,
+    pub preview_version: u64,
+    pub rendered_md_lines: Cell<usize>,
+    pub markdown_cache: RefCell<Option<MarkdownCache>>,
     pub loading_dir: bool,
+    pub expected_dir_req_id: u64,
+    pub expected_preview_req_id: u64,
+    pub needs_reload: bool,
+    pub git_info: Option<GitRepoInfo>,
+    pub dir_sizes: HashMap<PathBuf, u64>,
 }
 
 impl TabState {
@@ -34,7 +165,8 @@ impl TabState {
         Self {
             id,
             cwd,
-            prev_cwd: None,
+            back_stack: Vec::new(),
+            forward_stack: Vec::new(),
             parent_entries: Vec::new(),
             all_entries: Vec::new(),
             visible_entries: Vec::new(),
@@ -45,8 +177,24 @@ impl TabState {
             preview_target: None,
             preview: PreviewContent::Empty,
             preview_scroll: 0,
+            pending_preview_line: None,
+            preview_version: 0,
+            rendered_md_lines: Cell::new(0),
+            markdown_cache: RefCell::new(None),
             loading_dir: true,
+            expected_dir_req_id: 0,
+            expected_preview_req_id: 0,
+            needs_reload: false,
+            git_info: None,
+            dir_sizes: HashMap::new(),
         }
+    }
+
+    pub fn set_preview(&mut self, content: PreviewContent) {
+        self.preview = content;
+        self.preview_version = self.preview_version.wrapping_add(1);
+        self.rendered_md_lines.set(0);
+        *self.markdown_cache.borrow_mut() = None;
     }
 
     pub fn title(&self) -> String {
@@ -81,9 +229,24 @@ impl TabState {
         }
     }
 
-    pub fn scroll_preview(&mut self, delta: isize) {
+    pub fn scroll_preview(&mut self, delta: isize, markdown_raw: bool) {
         let max_scroll = match &self.preview {
-            PreviewContent::Text { lines, .. } => lines.len().saturating_sub(1),
+            PreviewContent::Text {
+                lines, language, ..
+            } => {
+                if language.eq_ignore_ascii_case("markdown") && !markdown_raw {
+                    let rendered = self.rendered_md_lines.get();
+                    if rendered > 0 {
+                        rendered.saturating_sub(1)
+                    } else {
+                        lines.len().saturating_mul(4).saturating_sub(1)
+                    }
+                } else {
+                    lines.len().saturating_sub(1)
+                }
+            }
+            PreviewContent::Directory(entries) => entries.len().saturating_sub(1),
+            PreviewContent::Archive { entries, .. } => entries.len().saturating_sub(1),
             _ => 0,
         };
         let next = if delta >= 0 {
@@ -97,13 +260,20 @@ impl TabState {
     pub fn target_paths(&self) -> Vec<PathBuf> {
         if !self.selected.is_empty() {
             let mut paths: Vec<PathBuf> = self
-                .visible_entries
+                .all_entries
                 .iter()
                 .filter(|e| self.selected.contains(&e.path))
                 .map(|e| e.path.clone())
                 .collect();
-            if paths.is_empty() {
-                paths.extend(self.selected.iter().cloned());
+            if paths.len() < self.selected.len() {
+                let mut extras: Vec<PathBuf> = self
+                    .selected
+                    .iter()
+                    .filter(|p| !paths.contains(p))
+                    .cloned()
+                    .collect();
+                extras.sort();
+                paths.extend(extras);
             }
             paths
         } else if let Some(entry) = self.current_entry() {
@@ -118,9 +288,10 @@ impl TabState {
 pub enum InputKind {
     Create,
     Rename { from: PathBuf },
-    Filter,
+    Filter { previous: String },
     Find,
     Search,
+    ContentSearch,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,9 +304,14 @@ pub enum PendingMutation {
         from: PathBuf,
         new_name: String,
     },
+    BulkRename {
+        pairs: Vec<(PathBuf, String)>,
+    },
     Paste {
         clipboard: Clipboard,
         dest_dir: PathBuf,
+        policy: ConflictPolicy,
+        conflicts: usize,
     },
     Trash {
         paths: Vec<PathBuf>,
@@ -171,6 +347,7 @@ impl PendingMutation {
                 }
             }
             PendingMutation::Rename { .. } => "Confirm Rename",
+            PendingMutation::BulkRename { .. } => "Confirm Bulk Rename",
             PendingMutation::Paste { clipboard, .. } => match clipboard.mode {
                 ClipboardMode::Copy => "Confirm Copy",
                 ClipboardMode::Cut => "Confirm Move",
@@ -197,9 +374,21 @@ impl PendingMutation {
                 format!("From: {}", display_name(from)),
                 format!("To:   {}", new_name.trim()),
             ],
+            PendingMutation::BulkRename { pairs } => {
+                let mut lines = vec![format!("Rename {} item(s):", pairs.len())];
+                for (from, to) in pairs.iter().take(6) {
+                    lines.push(format!("  • {} → {}", display_name(from), to.trim()));
+                }
+                if pairs.len() > 6 {
+                    lines.push(format!("  … and {} more", pairs.len() - 6));
+                }
+                lines
+            }
             PendingMutation::Paste {
                 clipboard,
                 dest_dir,
+                policy,
+                conflicts,
             } => {
                 let verb = match clipboard.mode {
                     ClipboardMode::Copy => "Copy",
@@ -211,6 +400,12 @@ impl PendingMutation {
                     dest_dir.display()
                 )];
                 append_path_summary(&mut lines, &clipboard.paths);
+                if *conflicts > 0 {
+                    lines.push(format!(
+                        "⚠ {conflicts} conflict(s) · Policy [Tab]: {}",
+                        policy.label()
+                    ));
+                }
                 lines
             }
             PendingMutation::Trash { paths } => {
@@ -239,7 +434,7 @@ pub enum Modal {
     Confirm(PendingMutation),
     Input {
         kind: InputKind,
-        buffer: String,
+        input: TextInput,
     },
     Sort {
         cursor: usize,
@@ -247,9 +442,22 @@ pub enum Modal {
     Theme {
         cursor: usize,
     },
+    Bookmarks {
+        cursor: usize,
+    },
+    Info {
+        details: Option<EntryDetails>,
+        loading: bool,
+    },
     SearchResults {
         query: String,
         results: Vec<SearchResult>,
+        cursor: usize,
+        loading: bool,
+    },
+    ContentSearchResults {
+        query: String,
+        results: Vec<ContentMatch>,
         cursor: usize,
         loading: bool,
     },
@@ -270,15 +478,19 @@ pub struct AppState {
     pub clipboard: Option<Clipboard>,
     pub sort: SortOrder,
     pub show_hidden: bool,
+    pub markdown_raw: bool,
     pub theme: &'static MonoTheme,
     pub config: AppConfig,
     pub modal: Modal,
     pub notice: Option<StatusNotice>,
     pub last_scroll: Option<(Instant, isize)>,
+    pub last_click: Option<(Instant, usize)>,
+    pub layout: RefCell<LayoutSnapshot>,
     pub should_quit: bool,
     pub dir_req_id: u64,
     pub preview_req_id: u64,
     pub search_req_id: u64,
+    pub details_req_id: u64,
 }
 
 impl AppState {
@@ -297,15 +509,19 @@ impl AppState {
             clipboard: None,
             sort,
             show_hidden,
+            markdown_raw: false,
             theme,
             config,
             modal: Modal::None,
             notice: None,
             last_scroll: None,
+            last_click: None,
+            layout: RefCell::new(LayoutSnapshot::default()),
             should_quit: false,
             dir_req_id: 0,
             preview_req_id: 0,
             search_req_id: 0,
+            details_req_id: 0,
         }
     }
 
@@ -319,17 +535,26 @@ impl AppState {
 
     pub fn next_dir_req(&mut self) -> u64 {
         self.dir_req_id += 1;
-        self.dir_req_id
+        let id = self.dir_req_id;
+        self.tab_mut().expected_dir_req_id = id;
+        id
     }
 
     pub fn next_preview_req(&mut self) -> u64 {
         self.preview_req_id += 1;
-        self.preview_req_id
+        let id = self.preview_req_id;
+        self.tab_mut().expected_preview_req_id = id;
+        id
     }
 
     pub fn next_search_req(&mut self) -> u64 {
         self.search_req_id += 1;
         self.search_req_id
+    }
+
+    pub fn next_details_req(&mut self) -> u64 {
+        self.details_req_id += 1;
+        self.details_req_id
     }
 
     pub fn set_info(&mut self, msg: impl Into<String>) {
